@@ -15,6 +15,7 @@ The project currently includes:
 - A BBC Business RSS ingestion script
 - Article text and author extraction with Trafilatura
 - Idempotent inserts, allowing ingestion to be run repeatedly
+- A Headline Writer with structured output and deterministic checks
 
 ## Stack
 
@@ -143,6 +144,52 @@ The single case-57 check on 2026-12-31 succeeded with Flash-Lite using 2,591 inp
 tokens and 830 output tokens. The fallback was listed but was not generation-tested.
 These limits apply to reranking and link evaluation. `embed.py` retains its
 existing batching and retry behavior.
+
+## Headline Writer
+
+Generate three headline candidates for a stored article and save the checked
+result for later review.
+
+```bash
+uv run headlines.py 60 --output eval/runs/headlines-60-v1.json
+```
+
+The [versioned prompt](prompts/headline_v1.txt) asks for three distinct English
+headlines of at most 90 characters, including spaces and punctuation. It asks
+for sentence case, neutral news language, and preservation of attribution and
+uncertainty. The model must use only the supplied article evidence.
+
+The Pydantic schema checks that the response contains exactly three text
+fields. Plain Python checks then reject empty or overlong headlines, duplicates,
+all-capital headlines, emoji, exclamation marks, malformed spacing, invisible
+formatting, common Markdown/list prefixes and a small list of clickbait phrases.
+Length uses Python's Unicode character count. Suggestions are never silently
+shortened or rewritten. The result separates `ready_for_review` from `rejected`,
+with a reason for each rejection. Fewer than three may pass, including zero.
+
+These checks do not verify facts, English fluency, attribution, all sentence-case
+errors, or every form of clickbait. Those require editorial review and the later
+Reviewer task. Passing a code check does not approve a headline for publication.
+
+The input includes the title and up to 12,000 characters of the body. Longer
+bodies are flagged with `body_truncated` in the prompt and saved result. Empty
+bodies and rendered prompts over 16,000 characters are rejected before a model
+request. Articles do not need embeddings for headline generation.
+
+Each invocation makes at most one generation request, with a 512-token output
+cap and minimal thinking for the configured Flash models. SDK retries are
+disabled. A 429, 503 or 504 stops the invocation. Another model can be selected
+explicitly with `--model`, and doing so consumes a new request.
+
+```bash
+uv run headlines.py 60 --model gemini-3.6-flash --output eval/runs/headlines-60-v1.json
+```
+
+The default remains `gemini-3.5-flash-lite`. The verification used two invocations.
+Flash-Lite returned 503, then an explicit Flash 3.6 invocation succeeded with
+624 input tokens and 103 output tokens. All three suggestions passed the code
+checks. The [implementation review](eval/headline_writer_review.md) records
+the result and limitations.
 
 ## Project structure
 

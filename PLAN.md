@@ -39,9 +39,14 @@ mark them done as they finish and record relevant decisions or results here.
 
 ## Build the other agents
 
-- [ ] **4. Build the Headline Writer.** Add a versioned prompt, a Pydantic schema,
+- [x] **4. Build the Headline Writer.** Add a versioned prompt, a Pydantic schema,
   and plain code checks for length and style rules before anything reaches a
   model reviewer.
+  Result 2026-12-31 — added headline_v1 and headlines.py with three candidates,
+  a 90-character limit, per-item rejection reasons, one-request/512-token caps
+  and explicit body-truncation metadata. All 52 tests pass. Flash-Lite returned
+  503, then one explicit Flash 3.6 check succeeded using 727 reported tokens.
+  Factual and full editorial review remain task 6. Details are in eval/headline_writer_review.md.
 - [ ] **5. Build the Tagger.** Define a controlled tag vocabulary and use it for
   tagging. It may be folded into another agent if it does not earn its place.
 - [ ] **6. Build the Reviewer.** Check every suggestion against the article and
