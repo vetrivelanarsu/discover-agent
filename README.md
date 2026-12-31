@@ -78,6 +78,52 @@ Each article is reported as `OK`, `SKIPPED`, `TOO SHORT`, or `FAILED`, followed
 by a summary for the run. Individual article failures do not stop the remaining
 feed from being processed.
 
+## Link reranking and quota limits
+
+The default model is `gemini-3.5-flash-lite`. The fallback is
+`gemini-3.6-flash`. Both offer free-tier text input and output under Google's
+[pricing](https://aistudio.google.com/docs/pricing). Model selection does not
+change your project's billing tier. A paid project can incur charges for these
+models. Actual quotas are shown in
+[AI Studio](https://aistudio.google.com/rate-limit).
+
+The reranker uses minimal thinking for these two models, a 2,048-token output
+cap, and a 16,000-character prompt limit. The character limit is an input size
+guard and does not measure tokens. It still retrieves 15 candidates and sends
+the source's first 1,500 characters and each candidate's first 400 characters.
+Each response records the token usage returned by the API.
+
+There are no automatic SDK or application retries. A 429 error stops the run
+immediately. A 503 or 504 can trigger one fallback request if budget remains.
+Requests sharing an evaluation budget start at least 20 seconds apart. This
+spacing applies within that process and does not guarantee quota availability
+when other scripts use the same project.
+
+Evaluate one case with a hard limit of one generation request, including any
+fallback attempt.
+
+```bash
+uv run eval_links.py --article-id 57 --runs 1 --max-requests 1
+```
+
+The default evaluation budget is three generation requests across all cases and
+runs. Larger evaluations require an explicit `--max-requests` value. If a run
+stops early, completed assessments are saved in an incomplete JSON file for
+inspection. Complete evaluations can be replayed without API calls.
+
+```bash
+uv run eval_links.py --replay eval/runs/<saved-run>.json
+```
+
+`uv run list_models.py` lists model metadata without generating text. The list
+indicates API visibility, while a generation request checks service availability.
+It does not report billing tier or remaining quota.
+
+The single case-57 check on 2026-12-31 succeeded with Flash-Lite using 2,591 input
+tokens and 830 output tokens. The fallback was listed but was not generation-tested.
+These limits apply to reranking and link evaluation. `embed.py` retains its
+existing batching and retry behavior.
+
 ## Project structure
 
 ```text

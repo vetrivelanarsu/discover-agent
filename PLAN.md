@@ -10,7 +10,7 @@ mark them done as they finish and record relevant decisions or results here.
 * Body cleaning for footers and reader callouts (clean_body)
 * Article embeddings: title plus first 1500 characters, 768 dims, normalized (embed.py)
 * Raw vector search (similar.py)
-* Two stage link reranker with v3 prompt, usefulness scores, deterministic selection, retries and fallback model (rerank.py)
+* Two stage link reranker with v3 prompt, usefulness scores, deterministic selection, request limits and fallback model (rerank.py)
 * Unit tests (tests/) and a multi run link eval (eval_links.py, eval/link_cases.json)
 
 ## Finish the Link Researcher
@@ -18,6 +18,10 @@ mark them done as they finish and record relevant decisions or results here.
 - [ ] **1. Settle the Ed Davey question.** Compare the usefulness scores for
   articles 9 and 15, then either adjust the prompt or move article 15 in the golden
   set. Record the reasoning behind the decision.
+  Progress 2026-12-31 — switched to Flash-Lite 3.5 with Flash 3.6 fallback and
+  bounded requests/tokens. One live run used 3,421 tokens and scored articles 9
+  and 15 at 4/5, selecting 15 by similarity. Evidence is in eval/case57_review.md.
+  Editorial approval remains pending and the prompt and golden labels are unchanged.
 - [ ] **2. Grow the golden set.** Expand it from 3 cases to about 10, using the
   newer articles in the corpus.
 - [x] **3. Define when to return no links.** Decide a clear rule for when the

@@ -6,12 +6,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import httpx
 import psycopg
 from dotenv import load_dotenv
 from google import genai
+from google.genai import errors
 from pgvector.psycopg import register_vector
 
-from rerank import MODEL, SuggestedLink, rerank_article, retrieve_candidates, select_links
+from rerank import (
+    MODEL, MAX_OUTPUT_TOKENS, RequestBudget, SuggestedLink, api_error_message,
+    rerank_article, retrieve_candidates, select_links,
+)
 
 
 CASES_PATH = Path(__file__).parent / "eval" / "link_cases.json"
@@ -120,14 +125,34 @@ def save_run_file(run_data: dict[str, Any]) -> Path:
     return path
 
 
-def collect_live_run_data(model: str, runs: int) -> tuple[dict[str, Any], Path]:
+def collect_live_run_data(
+    model: str, runs: int, article_id: int | None = None, max_requests: int = 3,
+) -> tuple[dict[str, Any], Path]:
     cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))
+    if article_id is not None:
+        if str(article_id) not in cases:
+            raise ValueError(f"No golden case for article {article_id}.")
+        cases = {str(article_id): cases[str(article_id)]}
+    planned_requests = len(cases) * runs
+    if planned_requests > max_requests:
+        raise ValueError(
+            f"Evaluation needs at least {planned_requests} requests, exceeding "
+            f"--max-requests {max_requests}. Select fewer cases/runs or explicitly "
+            "increase the request budget."
+        )
+    budget = RequestBudget(max_requests=max_requests)
+    print(
+        f"Planned generations {planned_requests}, hard request limit {max_requests} "
+        f"including fallback, output cap {MAX_OUTPUT_TOKENS} tokens per request.",
+        flush=True,
+    )
     run_data = {
         "version": 1,
         "model": model,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "runs": runs,
         "cases": {},
+        "max_requests": max_requests,
     }
 
     with (
@@ -144,6 +169,7 @@ def collect_live_run_data(model: str, runs: int) -> tuple[dict[str, Any], Path]:
                 "baseline_ids": [candidate.id for candidate in candidates[:3]],
                 "runs": [],
             }
+            run_data["cases"][article_id_text] = case_data
 
             for run_number in range(1, runs + 1):
                 if runs > 1:
@@ -152,27 +178,43 @@ def collect_live_run_data(model: str, runs: int) -> tuple[dict[str, Any], Path]:
                         f"{run_number}/{runs}",
                         flush=True,
                     )
-                reranked = rerank_article(conn, client, article_id, model=model)
+                try:
+                    reranked = rerank_article(
+                        conn, client, article_id, model=model, budget=budget,
+                    )
+                except (errors.APIError, httpx.HTTPError, ValueError):
+                    run_data["incomplete"] = True
+                    run_data["requests_used"] = budget.used
+                    print(f"Saved incomplete evaluation to {save_run_file(run_data)}")
+                    raise
                 selected_ids = {link.id for link in reranked.chosen}
                 case_data["runs"].append(
                     {
                         "run_number": run_number,
                         "requested_model": reranked.requested_model,
                         "actual_model": reranked.model,
+                        "requests": reranked.requests,
+                        "token_usage": reranked.token_usage,
                         "candidates": [
                             saved_candidate(candidate, selected_ids)
                             for candidate in reranked.candidates
                         ],
                     }
                 )
+                print(f"Returned token usage: {json.dumps(reranked.token_usage)}", flush=True)
 
-            run_data["cases"][article_id_text] = case_data
-
+    run_data["requests_used"] = budget.used
     return run_data, save_run_file(run_data)
 
 
 def load_replay_file(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("incomplete"):
+        raise ValueError(
+            "This evaluation stopped early. Its saved assessments remain "
+            "available in the JSON file."
+        )
+    return data
 
 
 def evaluate_run_data(run_data: dict[str, Any]) -> None:
@@ -348,17 +390,36 @@ def main() -> None:
         help="Number of times to rerank each case (default: 1)",
     )
     parser.add_argument(
+        "--article-id", type=positive_int,
+        help="Evaluate one golden case to conserve quota",
+    )
+    parser.add_argument(
+        "--max-requests", type=positive_int, default=3,
+        help="Hard generation request limit, including fallback (default: 3)",
+    )
+    parser.add_argument(
         "--replay",
         type=Path,
         help="Replay a saved eval run without calling Gemini",
     )
     args = parser.parse_args()
 
-    if args.replay:
-        evaluate_run_data(load_replay_file(args.replay))
-        return
-
-    run_data, saved_path = collect_live_run_data(args.model, args.runs)
+    try:
+        if args.replay:
+            evaluate_run_data(load_replay_file(args.replay))
+            return
+        run_data, saved_path = collect_live_run_data(
+            args.model, args.runs, args.article_id, args.max_requests,
+        )
+    except errors.APIError as exc:
+        print(api_error_message(exc))
+        raise SystemExit(1)
+    except httpx.HTTPError:
+        print("Gemini connection failed. Stopped without retrying.")
+        raise SystemExit(1)
+    except ValueError as exc:
+        print(exc)
+        raise SystemExit(1)
     print(f"\nSaved run file: {saved_path}")
     evaluate_run_data(run_data)
 

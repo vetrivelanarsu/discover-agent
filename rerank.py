@@ -1,30 +1,28 @@
 import argparse
 import json
 import os
+import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+import httpx
 import psycopg
 from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
 from pgvector.psycopg import register_vector
 from pydantic import BaseModel, Field
-from tenacity import (
-    RetryCallState,
-    retry,
-    retry_if_exception,
-    stop_after_attempt,
-    wait_random_exponential,
-)
 
 
-MODEL = "gemini-3.8-flash"
-FALLBACK_MODEL = "gemini-3.7-flash"
+MODEL = "gemini-3.5-flash-lite"
+FALLBACK_MODEL = "gemini-3.6-flash"
 PROMPT_PATH = Path(__file__).parent / "prompts" / "rerank_v3.txt"
 CANDIDATE_LIMIT = 15
 MAX_LINKS = 3
-MAX_MODEL_ATTEMPTS = 5
+MAX_OUTPUT_TOKENS = 2048
+MAX_PROMPT_CHARS = 16000
+REQUEST_INTERVAL_SECONDS = 20
 MIN_USEFULNESS_SAME_STORY = 3
 MIN_USEFULNESS_OTHER = 3
 
@@ -76,6 +74,28 @@ class RerankResult(BaseModel):
     model: str | None
     candidates: list[SuggestedLink]
     chosen: list[SuggestedLink]
+    requests: int = 0
+    token_usage: dict[str, int | None] = Field(default_factory=dict)
+
+
+@dataclass
+class RequestBudget:
+    """Count every generation attempt and pace requests within one process."""
+
+    max_requests: int = 2
+    interval_seconds: float = REQUEST_INTERVAL_SECONDS
+    used: int = 0
+    last_request_at: float | None = None
+
+    def reserve(self) -> None:
+        if self.used >= self.max_requests:
+            raise ValueError(f"Generation request budget exhausted ({self.max_requests}).")
+        if self.last_request_at is not None:
+            delay = self.interval_seconds - (time.monotonic() - self.last_request_at)
+            if delay > 0:
+                time.sleep(delay)
+        self.used += 1
+        self.last_request_at = time.monotonic()
 
 
 def retrieve_candidates(
@@ -184,38 +204,33 @@ def select_links(classified: list[SuggestedLink]) -> list[SuggestedLink]:
     return selected[:MAX_LINKS]
 
 
-def is_temporary_error(exc: BaseException) -> bool:
-    return isinstance(exc, errors.APIError) and (
-        (exc.code, exc.status)
-        in {
-            (503, "UNAVAILABLE"),
-            (429, "RESOURCE_EXHAUSTED"),
-        }
-    )
-
-
-def log_retry(retry_state: RetryCallState) -> None:
-    exc = retry_state.outcome.exception() if retry_state.outcome else None
-    wait_seconds = (
-        retry_state.next_action.sleep if retry_state.next_action is not None else 0
-    )
-    model = retry_state.args[1]
-    print(
-        f"Retry {retry_state.attempt_number + 1}/{MAX_MODEL_ATTEMPTS} for "
-        f"{model} after {exc.code} {exc.status}; "
-        f"waiting {wait_seconds:.1f}s",
-        flush=True,
-    )
-
-
 def generate_response(
-    client: genai.Client, model: str, prompt: str
+    client: genai.Client,
+    model: str,
+    prompt: str,
+    budget: RequestBudget | None = None,
 ) -> types.GenerateContentResponse:
+    if len(prompt) > MAX_PROMPT_CHARS:
+        raise ValueError(f"Prompt exceeds the {MAX_PROMPT_CHARS}-character input limit.")
+    if budget is not None:
+        budget.reserve()
+    # Both defaults support minimal thinking. Explicit model overrides retain
+    # their own thinking defaults to avoid sending unsupported settings.
+    thinking = (
+        types.ThinkingConfig(thinking_level="MINIMAL")
+        if model in (MODEL, FALLBACK_MODEL) else None
+    )
     return client.models.generate_content(
         model=model,
         contents=prompt,
         config=types.GenerateContentConfig(
             temperature=0,
+            max_output_tokens=MAX_OUTPUT_TOKENS,
+            thinking_config=thinking,
+            http_options=types.HttpOptions(
+                timeout=60000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
             response_mime_type="application/json",
             response_schema=RerankResponse,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(
@@ -225,25 +240,16 @@ def generate_response(
     )
 
 
-@retry(
-    retry=retry_if_exception(is_temporary_error),
-    stop=stop_after_attempt(MAX_MODEL_ATTEMPTS),
-    wait=wait_random_exponential(multiplier=1, max=30),
-    before_sleep=log_retry,
-    reraise=True,
-)
-def generate_response_with_retry(
-    client: genai.Client, model: str, prompt: str
-) -> types.GenerateContentResponse:
-    return generate_response(client, model, prompt)
-
-
 def rerank_article(
     conn: psycopg.Connection,
     client: genai.Client,
     article_id: int,
     model: str = MODEL,
+    budget: RequestBudget | None = None,
 ) -> RerankResult:
+    if budget is None:
+        budget = RequestBudget()
+    initial_requests = budget.used
     source_title, source_body, candidates = retrieve_candidates(conn, article_id)
     if not candidates:
         return RerankResult(
@@ -255,22 +261,27 @@ def rerank_article(
 
     prompt = build_prompt(source_title, source_body, candidates)
     try:
-        response = generate_response_with_retry(client, model, prompt)
+        response = generate_response(client, model, prompt, budget)
         result_model = model
     except errors.APIError as exc:
         if (
-            (exc.code, exc.status) != (503, "UNAVAILABLE")
+            exc.code not in (503, 504)
             or model == FALLBACK_MODEL
         ):
             raise
         print(
-            f"{model} remained unavailable after {MAX_MODEL_ATTEMPTS} attempts; "
+            f"{model} returned {exc.code}, "
             f"trying fallback {FALLBACK_MODEL} once",
             flush=True,
         )
-        response = generate_response(client, FALLBACK_MODEL, prompt)
+        response = generate_response(client, FALLBACK_MODEL, prompt, budget)
         result_model = FALLBACK_MODEL
 
+    if (
+        response.candidates
+        and response.candidates[0].finish_reason == types.FinishReason.MAX_TOKENS
+    ):
+        raise ValueError("Gemini reached the output token cap. Stopped without retrying.")
     if isinstance(response.parsed, RerankResponse):
         parsed = response.parsed
     elif response.text:
@@ -297,7 +308,21 @@ def rerank_article(
         model=result_model,
         candidates=classified,
         chosen=select_links(classified),
+        requests=budget.used - initial_requests,
+        token_usage={
+            name: getattr(response.usage_metadata, name, None)
+            for name in (
+                "prompt_token_count", "candidates_token_count",
+                "thoughts_token_count", "total_token_count",
+            )
+        },
     )
+
+
+def api_error_message(exc: errors.APIError) -> str:
+    if exc.code == 429:
+        return "Gemini quota exhausted (429). Stopped with no retry after the quota error."
+    return f"Gemini request failed (HTTP {exc.code})."
 
 
 def suggest_links(
@@ -332,7 +357,13 @@ def main() -> None:
             result = rerank_article(conn, client, args.article_id, model=args.model)
         except ValueError as exc:
             print(exc)
-            return
+            raise SystemExit(1)
+        except errors.APIError as exc:
+            print(api_error_message(exc))
+            raise SystemExit(1)
+        except httpx.HTTPError:
+            print("Gemini connection failed. Stopped without retrying.")
+            raise SystemExit(1)
 
     actual_model = result.model or "none (no candidates)"
     fallback_label = (
@@ -342,6 +373,8 @@ def main() -> None:
     )
     print(f"\nRequested model: {result.requested_model}")
     print(f"Actual model: {actual_model}{fallback_label}")
+    print(f"Generation requests: {result.requests}")
+    print(f"Returned token usage: {json.dumps(result.token_usage)}")
 
     print("\nCandidate classifications:")
     for candidate in result.candidates:
