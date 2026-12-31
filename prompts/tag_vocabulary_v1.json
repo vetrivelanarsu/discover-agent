@@ -1,0 +1,20 @@
+{
+  "economy": "Inflation, interest rates, growth, government borrowing and other economy-wide conditions. Excludes an isolated company's results or one household's budget.",
+  "energy": "Fuel, electricity, gas and other energy sources, including supply, production, prices and the energy transition.",
+  "transport": "Passenger or freight travel, transport services, vehicles and infrastructure, including disruption and travel safety.",
+  "technology": "Computing, digital services, software, hardware, robotics and cybersecurity. For AI-focused stories, prefer ai unless a separate technology topic is substantial.",
+  "ai": "Artificial intelligence research, products, adoption, safety, regulation and effects on people or industries.",
+  "personal-finance": "Household money decisions, affordability, savings, debt, tax, benefits and inheritance. Prefer pensions or housing when those alone describe the subject.",
+  "pensions": "State or workplace pensions, retirement saving, pension policy and funding life after retirement.",
+  "housing": "Homes, buying or renting property, mortgages, housebuilding, housing costs and homelessness.",
+  "employment": "Jobs, recruitment, pay, workplace conditions, industrial relations and workers' rights.",
+  "consumer-rights": "Consumer protection, refunds, compensation, unfair charges, product safety and how customers can seek redress.",
+  "health": "Physical or mental health, healthcare, medicines and access to treatment, including veterinary care. A passing mention of illness or disability is insufficient.",
+  "environment": "Climate change, pollution, ecosystems, conservation and environmental impacts or adaptation. Weather alone is insufficient without an environmental connection.",
+  "agriculture": "Farming, crops, livestock and agricultural production or supply chains.",
+  "retail": "Shops, online shopping, retail businesses, sales and consumer shopping trends. A product being available to buy is insufficient.",
+  "media": "Journalism, broadcasting, publishing, film, music, streaming and the businesses producing or distributing that content.",
+  "trade": "Cross-border commerce, tariffs, trade agreements, import and export restrictions and international supply relationships.",
+  "companies": "Company strategy, ownership, mergers, financing, financial results or corporate governance. Do not add merely because a company is named.",
+  "public-policy": "Government or regulator decisions, proposals, laws, public programmes and their implementation. Do not add merely because a politician or public body is quoted."
+}

@@ -47,8 +47,12 @@ mark them done as they finish and record relevant decisions or results here.
   and explicit body-truncation metadata. All 52 tests pass. Flash-Lite returned
   503, then one explicit Flash 3.6 check succeeded using 727 reported tokens.
   Factual and full editorial review remain task 6. Details are in eval/headline_writer_review.md.
-- [ ] **5. Build the Tagger.** Define a controlled tag vocabulary and use it for
+- [x] **5. Build the Tagger.** Define a controlled tag vocabulary and use it for
   tagging. It may be folded into another agent if it does not earn its place.
+  Result 2026-12-31 — added a separate Tagger with 18 versioned tag definitions,
+  zero-to-three selection, per-tag checks and one-request/256-token caps; all
+  73 tests pass. One live Flash 3.6 check returned 504 with no retry or usage
+  returned; live integration remains unverified. Details are in eval/tagger_review.md.
 - [ ] **6. Build the Reviewer.** Check every suggestion against the article and
   the rules, and reject suggestions with specific reasons.
 

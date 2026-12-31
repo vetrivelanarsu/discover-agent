@@ -191,6 +191,47 @@ Flash-Lite returned 503, then an explicit Flash 3.6 invocation succeeded with
 checks. The [implementation review](eval/headline_writer_review.md) records
 the result and limitations.
 
+## Tagger
+
+Suggest up to three topic tags for a stored article and save the checked result.
+
+```bash
+uv run tagger.py 60 --output eval/runs/tags-60-v1.json
+```
+
+The [versioned vocabulary](prompts/tag_vocabulary_v1.json) defines 18 allowed
+tags. The [Tagger prompt](prompts/tagger_v1.txt) asks the model to choose the most
+relevant tags for substantial subjects, avoid redundant broad tags, and return
+an empty list when none fit. It must not fill unused slots just to reach three.
+
+Pydantic checks that the response contains zero to three strings. Plain Python
+checks then reject unknown keys and repeated tags, retaining each rejected
+value and its reason. Matching is exact, so spelling, case and whitespace are
+never silently corrected. Valid suggestions preserve the model's relevance
+order in `ready_for_review`. These checks enforce vocabulary membership and
+uniqueness; relevance still needs editorial review and the later Reviewer.
+
+Each invocation makes at most one generation request with a 256-token output
+cap. SDK retries and automatic fallback are disabled, including on 429, 503,
+504, timeout or invalid output. The default is `gemini-3.5-flash-lite`. An
+explicit model choice is available for a separate invocation.
+
+```bash
+uv run tagger.py 60 --model gemini-3.6-flash --output eval/runs/tags-60-v1.json
+```
+
+The configured Flash models use minimal thinking. As with headlines, the input
+contains the title and at most 12,000 body characters, with truncation flagged
+in the prompt and result. The entire rendered prompt, including vocabulary
+definitions and JSON escaping, must fit the 16,000-character input guard.
+These character limits are not exact token budgets. Missing articles, empty
+bodies and oversized prompts fail before generation. No embedding is required.
+
+Saved JSON includes model, prompt and vocabulary versions, input truncation,
+request count, returned token usage, tags awaiting review and rejected tags.
+The script only reads the database. Run persistence remains task 10. See the
+[implementation review](eval/tagger_review.md) for verification results.
+
 ## Project structure
 
 ```text
