@@ -1,0 +1,11 @@
+{
+  "article_id": 60,
+  "headlines": [
+    {"text": "Tandridge council considers £150,000 winter support scheme"},
+    {"text": "Tandridge council approves £150,000 winter support scheme"}
+  ],
+  "tags": ["public-policy"],
+  "links": [
+    {"id": 42, "classification": "related", "usefulness": 4}
+  ]
+}

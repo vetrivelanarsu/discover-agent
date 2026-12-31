@@ -53,8 +53,13 @@ mark them done as they finish and record relevant decisions or results here.
   zero-to-three selection, per-tag checks and one-request/256-token caps; all
   73 tests pass. One live Flash 3.6 check returned 504 with no retry or usage
   returned; live integration remains unverified. Details are in eval/tagger_review.md.
-- [ ] **6. Build the Reviewer.** Check every suggestion against the article and
+- [x] **6. Build the Reviewer.** Check every suggestion against the article and
   the rules, and reject suggestions with specific reasons.
+  Result 2026-12-31 — added reviewer_v1 with per-item decisions, preserved code
+  rejections and incomplete results on model failures; all 101 tests pass. One
+  live request used 1,884 tokens and caught an unsupported headline, but rejected
+  owner-approved link 60→42. Record this false rejection for task 13; details are
+  in eval/reviewer_design.md.
 
 ## Connect them
 

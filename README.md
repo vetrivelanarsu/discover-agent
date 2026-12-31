@@ -232,6 +232,76 @@ request count, returned token usage, tags awaiting review and rejected tags.
 The script only reads the database. Run persistence remains task 10. See the
 [implementation review](eval/tagger_review.md) for verification results.
 
+## Reviewer
+
+Review existing suggestions against the source article and the linked articles.
+The [approved policy](eval/reviewer_design.md) and
+[versioned prompt](prompts/reviewer_v1.txt) cover headlines, tags and links.
+
+```bash
+uv run reviewer.py eval/reviewer_example.json --output eval/runs/review-60-v1.json
+```
+
+The example contains manually prepared suggestions for article 60, including
+an intentionally unsupported headline that changes a proposal into an approval.
+It is an integration example, not an editorial golden set. Replace its contents
+with your own suggestions when reviewing other articles.
+
+The input JSON requires `article_id`. The optional `headlines`, `tags` and
+`links` arrays each allow zero to three items. Headlines use objects with a
+`text` field, tags use strings, and links require `id`, `classification` and
+`usefulness` fields. The format is shown in [the example](eval/reviewer_example.json).
+To assemble input from existing results, copy `HeadlineResult.ready_for_review`
+to `headlines`, `TagResult.ready_for_review` to `tags`, and the selected links
+from `RerankResult.chosen` to `links`, using the same source article id.
+Extra link metadata is ignored. The Reviewer does not call the generators.
+
+Code checks first reject invalid headline styles, exact duplicates, unknown or
+duplicate tags, self-links, missing link evidence, links below the existing
+usefulness floors and links exceeding the selection category limits. At most
+two same-story links and one related/explainer link can proceed. The current
+code uses a usefulness floor of three in all useful categories.
+
+One model request reviews the remaining items together. It checks factual
+support, attribution, uncertainty, editorial style, tag relevance and link
+usefulness. Insufficient evidence causes a rejection identifying the missing
+support. Suggestions retain their original values and stable identifiers such
+as `headline-1`. Code rejections cannot be overridden by the model.
+
+Every item has `accepted`, `rejected` or `unreviewed` status and reasons. A
+complete review requires exactly one valid model decision for every pending
+identifier. Missing, duplicate or extra decisions invalidate the whole model
+response. API failures, malformed responses and output truncation preserve code
+rejections and leave the remaining items `unreviewed`. These incomplete results
+can still be saved with `--output`; the CLI exits with status 1. A complete
+review exits with status 0, even when suggestions were rejected. Acceptance
+means passing this review and still requires an editor's publication decision.
+
+Each invocation makes at most one generation request, capped at 1,024 output
+tokens, with no automatic retry or fallback. Empty batches and batches entirely
+rejected by code use no generation request. The default model remains
+`gemini-3.5-flash-lite`, and `--model` selects another explicitly. Both configured
+Flash models use minimal thinking.
+
+The model receives at most 6,000 source-body characters and 1,000 characters per
+eligible linked article. Excerpt lengths and truncation flags are recorded in
+the result. These metadata describe the prepared excerpts; `requests` records
+whether generation was attempted. The full rendered prompt must fit the
+16,000-character guard. Tag definitions are included only when tags need model
+review. Character guards do not provide an exact input-token budget.
+
+The standalone `review_suggestions` function accepts article evidence and an
+optional shared `RequestBudget`. The CLI reads articles from the database and
+can save review results locally. Orchestration, regeneration loops, database
+run persistence and human evaluation remain later tasks. Unit tests verify
+behavior with mocked decisions and do not measure semantic review accuracy.
+
+One live Flash-Lite check used 1,884 reported tokens and correctly rejected the
+unsupported approval headline. It also rejected owner-approved link 60→42,
+showing a false rejection against the current golden set. The saved result and
+disagreement are recorded in the [Reviewer notes](eval/reviewer_design.md).
+Human quality evaluation remains task 13.
+
 ## Project structure
 
 ```text
