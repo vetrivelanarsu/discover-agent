@@ -52,7 +52,9 @@ mark them done as they finish and record relevant decisions or results here.
   Result 2026-12-31 — added a separate Tagger with 18 versioned tag definitions,
   zero-to-three selection, per-tag checks and one-request/256-token caps; all
   73 tests pass. One live Flash 3.6 check returned 504 with no retry or usage
-  returned; live integration remains unverified. Details are in eval/tagger_review.md.
+  returned. The later owner-run Task 9 check successfully generated two tags with
+  Flash-Lite using 1,083 tokens; editorial quality remains unverified.
+  Details are in eval/tagger_review.md.
 - [x] **6. Build the Reviewer.** Check every suggestion against the article and
   the rules, and reject suggestions with specific reasons.
   Result 2026-12-31 — added reviewer_v1 with per-item decisions, preserved code
@@ -63,19 +65,53 @@ mark them done as they finish and record relevant decisions or results here.
 
 ## Connect them
 
-- [ ] **7. Build the orchestrator and shared state.** Add a classifier that
+- [x] **7. Build the orchestrator and shared state.** Add a classifier that
   decides the article type: breaking, explainer, long form, or standard.
-- [ ] **8. Write the graph executor by hand.** Support conditional edges,
+  Result 2026-12-31 — added the approved sequential pipeline, typed run state,
+  four-format classifier and shared five-request budget; all 128 tests pass.
+  One live classifier request failed schema validation and stopped without retry.
+  Full-pipeline verification is offline; see eval/orchestrator_design.md.
+  Follow-up — one diagnostic request used 688 tokens and exposed a 169-character
+  reason exceeding the 160-character limit. Classifier v2 allows 240 characters
+  with the same 256-token output cap, and failures now preserve safe diagnostics
+  and usage. All 134 tests pass; the fix was verified offline without another call.
+  Live verification — the owner's classifier-v2 run on article 60 returned
+  standard in one request using 706 reported tokens. The saved result is
+  eval/runs/classification-60-v2.json. Full-pipeline live verification remains pending.
+- [x] **8. Write the graph executor by hand.** Support conditional edges,
   parallel branches, and a fan in step before review.
-- [ ] **9. Add the review loop.** Send each rejected item back to its agent with
+  Result 2026-12-31 — added the approved optional graph executor with parallel
+  generators, conditional routes, one join and a synchronized five-request
+  budget. All 160 tests pass, including cancellation and preservation of admitted
+  work. Zero live model requests; see eval/graph_executor_design.md.
+  Owner live attempt — article 60 stopped on classifier HTTP 503 after one
+  request; later model stages were skipped and incomplete state was saved to
+  eval/runs/graph-60.json. Usage was unavailable. A successful full run remains pending.
+- [x] **9. Add the review loop.** Send each rejected item back to its agent with
   the rejection reasons, capped at two retries, with a cost and iteration budget
   per run.
+  Result 2026-12-31 — implemented the owner-approved opt-in loop for both executors,
+  capped at two rounds with shared request/output allowances, stable item history,
+  preserved accepted suggestions and explicit withdrawals. All 191 tests pass;
+  zero live requests. Details and usage are in eval/review_loop_design.md.
+  Owner live attempt — classification, headlines and tags completed, but links
+  returned HTTP 503. Four requests reserved 3,072 output tokens; reported usage
+  was 2,512 tokens plus unknown usage for the failed call. Five suggestions were
+  saved unreviewed in eval/runs/graph-60-loop.json. Review and regeneration did
+  not run; successful full-pipeline and live-loop verification remain pending.
 
 ## Make it usable
 
-- [ ] **10. Persist runs and decisions.** Add tables for runs, suggestions, and
+- [x] **10. Persist runs and decisions.** Add tables for runs, suggestions, and
   editor decisions in numbered migrations starting at `sql/003_...`, so every
   accept and reject is logged.
+  Result 2026-12-31 — added migration 003, atomic/idempotent run and version saves,
+  append-only editor decisions, JSON import and opt-in orchestrator persistence.
+  All 224 tests pass, including 14 against isolated local Postgres; the saved
+  article-60 failure roundtrips exactly. Zero Gemini calls. The owner's subsequent
+  terminal output confirms migration 003 applied and run
+  61005b359ad44b099720b6868946c36b saved with five suggestion versions in Supabase.
+  See eval/persistence_design.md.
 - [ ] **11. Build a small React page.** Show the article on one side and
   suggestions on the other, with accept and reject buttons and a trace panel
   showing which path the article took.

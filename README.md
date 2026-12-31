@@ -16,6 +16,7 @@ The project currently includes:
 - Article text and author extraction with Trafilatura
 - Idempotent inserts, allowing ingestion to be run repeatedly
 - A Headline Writer with structured output and deterministic checks
+- Transactional run/suggestion persistence and append-only editor decisions
 
 ## Stack
 
@@ -229,7 +230,8 @@ bodies and oversized prompts fail before generation. No embedding is required.
 
 Saved JSON includes model, prompt and vocabulary versions, input truncation,
 request count, returned token usage, tags awaiting review and rejected tags.
-The script only reads the database. Run persistence remains task 10. See the
+The standalone script only reads the database. Orchestrated runs can also use
+the persistence commands below. See the
 [implementation review](eval/tagger_review.md) for verification results.
 
 ## Reviewer
@@ -292,8 +294,8 @@ review. Character guards do not provide an exact input-token budget.
 
 The standalone `review_suggestions` function accepts article evidence and an
 optional shared `RequestBudget`. The CLI reads articles from the database and
-can save review results locally. Orchestration, regeneration loops, database
-run persistence and human evaluation remain later tasks. Unit tests verify
+can save review results locally. The orchestrator connects review to generation,
+optional regeneration and database persistence. Human evaluation remains task 13. Unit tests verify
 behavior with mocked decisions and do not measure semantic review accuracy.
 
 One live Flash-Lite check used 1,884 reported tokens and correctly rejected the
@@ -301,6 +303,296 @@ unsupported approval headline. It also rejected owner-approved link 60→42,
 showing a false rejection against the current golden set. The saved result and
 disagreement are recorded in the [Reviewer notes](eval/reviewer_design.md).
 Human quality evaluation remains task 13.
+
+## Orchestrator and article classification
+
+Task 7 connects the agents sequentially using the
+[approved design](eval/orchestrator_design.md). The flow loads an article,
+classifies its format, generates headlines, tags and links, reviews the eligible
+suggestions and saves the complete or incomplete run state.
+
+Preview the planned stages and request ceilings without making a model request.
+This reads the article from the database and only needs `DATABASE_URL`.
+
+```bash
+uv run orchestrate.py 60 --dry-run
+```
+
+Run the complete flow with a shared maximum of five generation requests.
+
+```bash
+uv run orchestrate.py 60 --max-requests 5 --output eval/runs/run-60.json
+```
+
+Without `--output`, ordinary runs save to
+`eval/runs/run-<article-id>-<run-id>.json`. A dry run saves its plan only when
+`--output` is supplied. `--model` selects the model for every model stage.
+The CLI exits with status 1 for incomplete work, and 0 for a complete run or a
+valid dry-run plan. By default, runs save local JSON and read the database.
+`--persist` also stores the terminal run and suggestion history after migration 003.
+
+The [classifier prompt](prompts/classify_v2.txt) chooses `breaking`, `explainer`,
+`long_form` or `standard` and gives a short reason. These are article formats,
+not claims about current news freshness. Length alone does not establish a
+long-form article. Classification uses up to 6,000 body characters, records
+truncation, and makes one request capped at 256 output tokens. Explanations aim
+for 80–120 characters, with a hard validation limit of 240 characters. A failed
+classification remains unavailable rather than silently becoming `standard`.
+The classifier can also be used by itself.
+
+```bash
+uv run classify.py 60 --output eval/runs/classification-60-v1.json
+```
+
+All formats use the same generator set. Sequential execution remains the default.
+The optional graph executor runs independent generators in parallel, with
+conditional routes for available evidence and review. Both executors support
+the opt-in review loop described below.
+
+The shared `RunState` schema in `shared_state.py` contains the source snapshot,
+classification, agent outputs, selected link evidence, review input and results,
+stage statuses, an ordered trace, request accounting and reported token usage.
+The source text is reused across all agents. Link research and review use the
+same retrieved link text. Embedding vectors and credentials are excluded from
+saved state. Original code rejections remain in the agent outputs, while only
+eligible suggestions enter model review.
+
+One `RequestBudget` counts every attempt and spaces request starts by 20 seconds.
+Each stage makes at most one generation attempt. Link Researcher fallback is
+disabled inside this flow and retains its existing standalone behavior. The
+configured output ceilings total 4,096 tokens for all five stages. Input tokens
+are additional, and the existing rendered-prompt size guards still apply.
+
+Budget preflight checks the maximum planned attempts before any generation.
+With an embedding, the conservative plan requires capacity for five requests;
+without one it requires four. Missing embeddings skip link research, permit
+the remaining work and mark the run incomplete. No retrieved candidates is a
+successful empty link result that uses no link-model request. Review also uses
+no request if no eligible suggestions remain.
+
+Quota/service errors, timeouts and invalid model responses stop further
+generation. Handled failures preserve completed outputs, mark later stages
+skipped and save incomplete state. They never cause retries or automatic model
+switching. A skipped review does not approve the saved suggestions.
+`reported_token_usage` sums only counts received from agents, and
+`token_usage_complete` marks completeness separately for each token field.
+Unknown usage on a failed attempt must not be interpreted as zero usage.
+
+The full pipeline is tested offline with mocked HTTP responses. Implementation
+verification limits live generation to the standalone classifier; it does not
+claim a successful five-stage live run. Details are in the
+[orchestrator notes](eval/orchestrator_design.md).
+
+The initial live classifier attempt failed validation without retaining details.
+A single diagnostic follow-up used 688 reported tokens and identified a
+169-character explanation exceeding v1's 160-character limit. Version 2 raises
+the limit to 240 and requests a shorter sentence, keeping the 256-token output
+cap. Regression tests cover that response length. The owner's subsequent live
+v2 check successfully classified article 60 as `standard` in one request,
+reporting 670 input tokens and 36 output tokens, 706 total. The result is saved
+locally at `eval/runs/classification-60-v2.json`.
+
+When classification output fails validation, `--output` now saves an incomplete
+diagnostic record and the CLI exits with status 1. Diagnostics include safe
+field/error codes, response length/shape, explanation length, finish reason and
+reported token usage. They exclude raw model output, invalid values and
+exception context. A failure still produces no classification label or retry.
+Pipeline state retains these details in `classification_failure` and includes
+returned usage in its totals even when the classification itself is invalid.
+
+## Graph executor
+
+Task 8 adds a graph executor written with the Python standard library. Preview
+its nodes and conditional routes without model calls.
+
+```bash
+uv run orchestrate.py 60 --executor graph --dry-run
+```
+
+Run the graph explicitly when you want parallel generator branches.
+
+```bash
+uv run orchestrate.py 60 --executor graph --output eval/runs/graph-60.json
+```
+
+After loading the source and available link evidence, the graph classifies the
+article, starts the Headline Writer, Tagger and Link Researcher branches, and
+joins their results before review. All article formats retain the same generator
+set. The [approved graph design](eval/graph_executor_design.md) includes a diagram
+and the implemented failure behavior.
+
+Conditional edges skip link research when the source has no embedding and
+complete an empty review locally when no eligible suggestions remain. Missing
+embeddings allow other suggestions to be reviewed but leave the overall run
+incomplete. A failed model branch instead prevents model review. Existing code
+rejections stay in their generator results. A successful empty link selection
+does not fail the run.
+
+The synchronized graph budget keeps the five-request default and 20-second
+spacing between request admissions. Each model node gets at most one attempt.
+The configured output ceiling remains 4,096 tokens, with input tokens additional.
+Parallel requests can overlap when an earlier request is still running; pacing
+remains active. There are no automatic retries or fallback models in graph mode.
+
+On a failure, the request gate closes and wakes waiting workers. Requests already
+admitted may still finish and consume tokens. The graph waits for them and saves
+their results and reported usage, then leaves suggestions unreviewed and exits
+with an incomplete run. Each branch has its own request counter, so concurrent
+requests are not counted against multiple stages.
+
+Database reads and shared-state updates happen in the controlling thread.
+Model workers receive evidence snapshots and use separate client instances.
+The join assembles one review input in a stable headline/tag/link order. Saved
+state adds `executor`, `graph_nodes`, `graph_edges` and `graph_trace`; existing
+agent results, stage records and safe classifier diagnostics remain available.
+Graph dry runs leave routes requiring model output explicitly unresolved.
+
+The generic executor in `graph_executor.py` validates identifiers, edges and
+cycles before executing nodes. A node waits until all its parents settle, then
+runs if any incoming route is enabled. Normal edges require a completed parent;
+explicit cleanup edges let the join and finish nodes handle failed or skipped
+branches. `graph_budget.py` owns synchronized admission and cancellation, and
+`graph_pipeline.py` connects the news agents to the graph.
+
+Task 8 was verified with 160 tests, including 26 graph-related tests. They use
+mocked HTTP and database responses plus thread synchronization to verify branch overlap,
+joining, cancellation, accounting, partial-result preservation and safe failures.
+Task 8 implementation verification used no live model requests. Classifier v2
+has since passed its standalone live check. The owner's first live graph attempt
+stopped on a classifier HTTP 503 response after one request, skipped the later
+model stages and saved incomplete state. No token usage was returned for that
+attempt. A successful full live run remains unverified; details are in the
+[graph verification notes](eval/graph_executor_design.md).
+
+## Review and regeneration loop
+
+Task 9 adds the [approved review loop](eval/review_loop_design.md) to both
+executors. Each explicit code or Reviewer rejection goes back to its originating
+agent with the rejection reasons and original evidence. Rejections are batched
+by agent, and only eligible replacements receive another model review. Accepted
+items stay unchanged and provide context for duplicate and conflict checks.
+
+Regeneration is disabled by default. `--max-regenerations` accepts 0, 1 or 2
+extra rounds. These are editorial revisions; API failures are never retried.
+The existing five-request default still applies. `--max-output-tokens` sets a
+run-wide configured output allowance, defaulting to 4,096. Initial generation,
+regeneration and every model review share both limits and the same 20-second
+request spacing. Before a round starts, there must be capacity for every
+affected generator and a review; otherwise the loop stops without spending.
+
+Preview one round with enough capacity for all three generators and its review:
+
+```bash
+uv run orchestrate.py 60 --executor graph --max-regenerations 1 --max-requests 9 --max-output-tokens 7936 --dry-run
+```
+
+Remove `--dry-run` to make model requests. Use `--executor sequential` for the
+same loop after sequential initial generation. One round may use less than the
+maximum when only some agents have rejections. The largest two-round run needs
+explicit limits of 13 requests and 11,776 configured output tokens. Increasing
+the round limit alone never increases either spending allowance.
+
+Each admitted request consumes its full configured output allowance, including
+failed calls; short responses do not refund it. Input tokens and schema overhead
+are additional. Every rendered prompt remains capped at 16,000 characters.
+Returned token counts are recorded separately from configured allowances, and
+unknown total usage prevents another regeneration round. These controls cannot
+guarantee project-wide quota availability or an exact monetary cost.
+
+An agent may withdraw an unsupported suggestion with a reason, including a
+headline; the final selection may contain fewer than three headlines. An
+unchanged replacement ends that item's retries. Tags stay within the controlled
+vocabulary, and links stay within the original candidate pool and combined
+selection quotas. New feedback prompts treat rejection reasons as diagnostics,
+not as evidence of new facts.
+
+Saved state retains the initial outputs and review. `suggestion_history` records
+stable lineages, immutable version IDs, parent IDs, reasons and verdicts.
+`current_suggestion_ids` identifies each lineage's latest version;
+`final_accepted_ids` identifies only accepted current versions. `regeneration_rounds`
+and `model_attempts` record calls and outcomes, while aggregate usage includes
+every round exactly once. Initial stage and graph traces remain available.
+
+A normal budget or iteration stop can leave rejected suggestions in a complete
+run. Completion describes execution, not publication approval. Failures preserve
+accepted items and partial replacements, leave unfinished replacements unreviewed,
+mark the run incomplete and stop further requests. `loop_stop_reason` explains
+why regeneration stopped. Older `run_v1` JSON remains readable.
+
+All 191 tests pass, including 31 new loop tests with cases for both executors.
+Verification uses mocked HTTP and database responses and made no live Gemini
+requests. Full live pipeline verification remains pending.
+
+The owner's subsequent article-60 graph run completed classification, headlines
+and tags, then stopped when the link request returned HTTP 503. It made four
+requests and saved three headlines and two tags unreviewed in
+`eval/runs/graph-60-loop.json`. The successful calls reported 2,512 tokens;
+failed-call usage was unknown. Review and regeneration did not run. Details are
+in the [live-attempt notes](eval/review_loop_design.md#owners-subsequent-live-attempt).
+
+## Persist runs and editor decisions
+
+Task 10 adds `agent_runs`, `agent_suggestions` and `editor_decisions` through
+[migration 003](sql/003_persist_runs_and_decisions.sql). Apply it once, after
+001 and 002, using the database configured in `.env`:
+
+```bash
+uv run persistence.py migrate
+```
+
+Import a saved complete or incomplete run without spending model tokens:
+
+```bash
+uv run persistence.py save eval/runs/graph-60-loop.json
+uv run persistence.py show 61005b359ad44b099720b6868946c36b
+```
+
+The import stores the full run snapshot, reported token usage and completeness
+flags, every suggestion version, and its machine-review reasons. All rows save
+in one transaction. Importing identical content again is harmless; different
+content under the same run ID is rejected. Failed loads can still be recorded,
+with the requested article ID retained even if no article row exists.
+
+For future model runs, add `--persist` to either executor's command:
+
+```bash
+uv run orchestrate.py 60 --executor graph --max-requests 5 --persist
+```
+
+This checks the storage schema before starting model work, saves local JSON,
+then persists the terminal run. Database failure leaves the JSON available for
+later import and exits nonzero without rerunning any model stages. If the local
+file cannot be written, the database save is still attempted. `--persist` is
+incompatible with `--dry-run`. Request limits and regeneration settings retain
+their existing behavior.
+
+`show` lists current version IDs, content, machine status and the latest human
+decision. After reading a suggestion, explicitly record your judgment:
+
+```bash
+uv run persistence.py decide RUN_ID VERSION_ID accept --editor YOUR_NAME --note "Your reason"
+```
+
+Use `reject` for rejection. Each decision is a separate event tied to the exact
+run and version; changing your mind adds another event. It never rewrites a
+machine verdict or suggestion. Accepted, rejected and unreviewed versions may
+receive human decisions; withdrawn versions have no content to decide on.
+
+The command prints a decision UUID before writing. If delivery fails with an
+uncertain outcome, repeat the same command with `--decision-id UUID` to prevent
+a duplicate event. A new judgment needs a new UUID. Database triggers reject
+updates/deletes to decision history. Editor labels identify local CLI actions;
+web authentication belongs to task 11. The migration enables row security
+without browser policies, so database access stays with the backend connection.
+
+All 224 tests pass, including 14 real Postgres integration tests against a
+disposable local database. The saved article-60 failure was imported twice and
+roundtripped exactly, with five unreviewed suggestions and no editor decisions.
+No Gemini calls were made. The owner subsequently applied migration 003 to
+Supabase and imported run `61005b359ad44b099720b6868946c36b` with five suggestion
+versions, as confirmed by the command output.
+See the [persistence notes](eval/persistence_design.md) for transaction behavior
+and integration-test setup.
 
 ## Project structure
 

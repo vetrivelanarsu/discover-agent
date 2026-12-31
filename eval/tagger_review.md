@@ -64,10 +64,18 @@ Headline Writer check. This tagging request returned HTTP 504. The invocation
 stopped after one attempt, without retrying or selecting another model.
 
 No tags or token usage were returned, and no successful result JSON was saved.
-Unknown usage must not be counted as zero. Live integration and tagging quality
-remain unverified; the passing tests establish the local behavior using mocked
+Unknown usage must not be counted as zero. At that point, live integration and tagging quality
+remained unverified; the passing tests established the local behavior using mocked
 responses. The attempted command was as follows.
 
 ```bash
 uv run tagger.py 60 --model gemini-3.6-flash --output eval/runs/tags-60-v1.json
 ```
+
+The owner's subsequent graph run saved the first successful Tagger result in
+`eval/runs/graph-60-loop.json`. On article 60, `gemini-3.5-flash-lite` with
+`tagger_v1` generated two tags that passed the code checks in one request,
+reporting 1,057 input tokens and 26 output tokens, 1,083 total. The link branch
+returned HTTP 503, so the Reviewer did not run and both tags remain unreviewed.
+This verifies live Tagger generation and parsing; editorial quality is still
+unmeasured. Inspecting the saved artifact made no additional model calls.

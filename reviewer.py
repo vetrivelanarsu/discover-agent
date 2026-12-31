@@ -17,6 +17,7 @@ from headlines import (
 from rerank import (
     FALLBACK_MODEL, MAX_LINKS, MAX_PROMPT_CHARS, MIN_USEFULNESS_OTHER,
     MIN_USEFULNESS_SAME_STORY, MODEL, LinkType, RequestBudget, api_error_message,
+    record_response_usage, reserve_request,
 )
 from tagger import MAX_TAGS, VOCABULARY_PATH, load_vocabulary
 
@@ -180,6 +181,7 @@ def article_excerpt(article: ArticleEvidence, limit: int) -> dict:
 def build_prompt(
     source: ArticleEvidence, pending: list[ReviewedItem],
     targets: dict[int, ArticleEvidence], vocabulary: dict[str, str],
+    *, accepted_context: list[ReviewedItem] | None = None, prompt_path: Path | None = None,
 ) -> str:
     if not source.body[:MAX_SOURCE_CHARS].strip():
         raise ValueError("Source article excerpt contains no body evidence.")
@@ -195,7 +197,18 @@ def build_prompt(
             for item in pending
         ],
     }
-    prompt = PROMPT_PATH.read_text(encoding="utf-8").format(
+    if accepted_context is not None:
+        data["accepted_context"] = [
+            {"suggestion_id": item.suggestion_id, "kind": item.kind,
+             "value": item.suggestion.model_dump() if item.kind == "link" else item.suggestion}
+            for item in accepted_context
+        ]
+        seen_targets = {article["id"] for article in data["linked_articles"]}
+        for item in accepted_context:
+            if item.kind == "link" and item.suggestion.id not in seen_targets:
+                data["linked_articles"].append(article_excerpt(targets[item.suggestion.id], MAX_LINK_CHARS))
+                seen_targets.add(item.suggestion.id)
+    prompt = (prompt_path or PROMPT_PATH).read_text(encoding="utf-8").format(
         max_reason_chars=MAX_REASON_CHARS, max_headline_chars=MAX_HEADLINE_CHARS,
         vocabulary_data=json.dumps(
             vocabulary if any(item.kind == "tag" for item in pending) else {}, ensure_ascii=False,
@@ -254,7 +267,7 @@ def review_suggestions(
     if budget is None:
         budget = RequestBudget(max_requests=1)
     try:
-        budget.reserve()
+        reserve_request(budget, prompt, MAX_OUTPUT_TOKENS)
     except ValueError as exc:
         return incomplete_result(result, str(exc))
     result.requests = 1
@@ -281,7 +294,7 @@ def review_suggestions(
     except httpx.HTTPError:
         return incomplete_result(result, "Gemini connection failed. Stopped without retrying.")
 
-    result.token_usage = {name: getattr(response.usage_metadata, name, None) for name in TOKEN_FIELDS}
+    result.token_usage = record_response_usage(budget, response)
     try:
         if response.candidates:
             finish = response.candidates[0].finish_reason

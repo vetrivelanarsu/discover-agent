@@ -13,6 +13,7 @@ from google.genai import errors, types
 from pydantic import BaseModel, Field, ValidationError
 
 from rerank import FALLBACK_MODEL, MAX_PROMPT_CHARS, MODEL, RequestBudget, api_error_message
+from rerank import record_response_usage, reserve_request
 
 
 PROMPT_PATH = Path(__file__).parent / "prompts" / "tagger_v1.txt"
@@ -110,7 +111,7 @@ def generate_tags(
     prompt = build_prompt(source_title, source_body, vocabulary)
     if budget is None:
         budget = RequestBudget(max_requests=1)
-    budget.reserve()
+    reserve_request(budget, prompt, MAX_OUTPUT_TOKENS)
     response = client.models.generate_content(
         model=model,
         contents=prompt,
@@ -130,6 +131,7 @@ def generate_tags(
             ),
         ),
     )
+    record_response_usage(budget, response)
     if (
         response.candidates
         and response.candidates[0].finish_reason == types.FinishReason.MAX_TOKENS

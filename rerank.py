@@ -98,6 +98,25 @@ class RequestBudget:
         self.last_request_at = time.monotonic()
 
 
+def reserve_request(budget, prompt: str, output_token_cap: int) -> None:
+    """Keep standalone budgets simple and record orchestrated request allowances."""
+    if len(prompt) > MAX_PROMPT_CHARS:
+        raise ValueError(f"Prompt exceeds the {MAX_PROMPT_CHARS}-character input limit.")
+    if hasattr(budget, "prepare"):
+        budget.prepare(prompt, output_token_cap)
+    budget.reserve()
+
+
+def record_response_usage(budget, response) -> dict[str, int | None]:
+    usage = {
+        name: getattr(response.usage_metadata, name, None)
+        for name in ("prompt_token_count", "candidates_token_count", "thoughts_token_count", "total_token_count")
+    }
+    if hasattr(budget, "record_usage"):
+        budget.record_usage(usage)
+    return usage
+
+
 def retrieve_candidates(
     conn: psycopg.Connection, article_id: int
 ) -> tuple[str, str, list[RetrievedCandidate]]:
@@ -213,14 +232,14 @@ def generate_response(
     if len(prompt) > MAX_PROMPT_CHARS:
         raise ValueError(f"Prompt exceeds the {MAX_PROMPT_CHARS}-character input limit.")
     if budget is not None:
-        budget.reserve()
+        reserve_request(budget, prompt, MAX_OUTPUT_TOKENS)
     # Both defaults support minimal thinking. Explicit model overrides retain
     # their own thinking defaults to avoid sending unsupported settings.
     thinking = (
         types.ThinkingConfig(thinking_level="MINIMAL")
         if model in (MODEL, FALLBACK_MODEL) else None
     )
-    return client.models.generate_content(
+    response = client.models.generate_content(
         model=model,
         contents=prompt,
         config=types.GenerateContentConfig(
@@ -238,19 +257,22 @@ def generate_response(
             ),
         ),
     )
+    record_response_usage(budget, response)
+    return response
 
 
-def rerank_article(
-    conn: psycopg.Connection,
+def rerank_candidates(
     client: genai.Client,
-    article_id: int,
+    source_title: str,
+    source_body: str,
+    candidates: list[RetrievedCandidate],
     model: str = MODEL,
     budget: RequestBudget | None = None,
+    allow_fallback: bool = True,
 ) -> RerankResult:
     if budget is None:
         budget = RequestBudget()
     initial_requests = budget.used
-    source_title, source_body, candidates = retrieve_candidates(conn, article_id)
     if not candidates:
         return RerankResult(
             requested_model=model,
@@ -265,7 +287,8 @@ def rerank_article(
         result_model = model
     except errors.APIError as exc:
         if (
-            exc.code not in (503, 504)
+            not allow_fallback
+            or exc.code not in (503, 504)
             or model == FALLBACK_MODEL
         ):
             raise
@@ -316,6 +339,21 @@ def rerank_article(
                 "thoughts_token_count", "total_token_count",
             )
         },
+    )
+
+
+def rerank_article(
+    conn: psycopg.Connection,
+    client: genai.Client,
+    article_id: int,
+    model: str = MODEL,
+    budget: RequestBudget | None = None,
+    allow_fallback: bool = True,
+) -> RerankResult:
+    source_title, source_body, candidates = retrieve_candidates(conn, article_id)
+    return rerank_candidates(
+        client, source_title, source_body, candidates, model=model,
+        budget=budget, allow_fallback=allow_fallback,
     )
 
 
