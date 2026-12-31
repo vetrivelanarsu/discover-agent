@@ -25,8 +25,12 @@ mark them done as they finish and record relevant decisions or results here.
   Added alternative-group scoring and offline replay with current labels. The saved
   run fulfils all three requirements for both methods. All 34 tests pass, with no
   additional Gemini calls. Prompt and selection logic remain unchanged.
-- [ ] **2. Grow the golden set.** Expand it from 3 cases to about 10, using the
+- [x] **2. Grow the golden set.** Expand it from 3 cases to about 10, using the
   newer articles in the corpus.
+  Result 2026-12-31 — adopted seven owner-approved cases for a total of ten,
+  including no-link cases 50 and 54. Verified IDs, labels and retrieval coverage
+  offline, with all 34 tests passing and zero Gemini calls. Reasoning and audit
+  are in eval/golden_set_review.md. Live model scoring of the additions remains unmeasured.
 - [x] **3. Define when to return no links.** Decide a clear rule for when the
   Link Researcher should return no links at all.
   Result: implemented floors of same_story usefulness >= 3 and related/explainer

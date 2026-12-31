@@ -129,6 +129,12 @@ required link that any member can fulfil. Case 57 requires articles 59 and 58
 plus either 9 or 15. Returning both alternatives earns one point for that group.
 The reasoning and offline comparison are in [the case 57 review](eval/case57_review.md).
 
+The golden set contains ten editorially approved cases, including two that
+require no links. The [expansion review](eval/golden_set_review.md) records
+their rationale and retrieval checks. The three-request default budget remains
+in place, so evaluate individual cases to conserve quota. The seven additions
+have been checked offline and have not yet been scored by a live model.
+
 `uv run list_models.py` lists model metadata without generating text. The list
 indicates API visibility, while a generation request checks service availability.
 It does not report billing tier or remaining quota.

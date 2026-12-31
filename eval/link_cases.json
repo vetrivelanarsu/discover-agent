@@ -14,5 +14,43 @@
     "should_link": [21],
     "acceptable": [20],
     "should_reject": [58, 59, 48]
+  },
+  "48": {
+    "should_link": [13],
+    "acceptable": [8, 15, 26],
+    "should_reject": [30, 22, 9]
+  },
+  "49": {
+    "should_link": [26],
+    "acceptable": [15, 9],
+    "should_reject": [58, 59, 23, 25]
+  },
+  "50": {
+    "expect_none": true,
+    "should_link": [],
+    "acceptable": [],
+    "should_reject": [58, 59, 22, 48, 54, 9, 3, 12, 42, 26, 25, 60, 35, 2, 57]
+  },
+  "52": {
+    "should_link": [],
+    "should_link_one_of": [[6, 39]],
+    "acceptable": [32, 45],
+    "should_reject": [19, 37, 8, 35]
+  },
+  "53": {
+    "should_link": [43],
+    "acceptable": [36],
+    "should_reject": [31, 59, 41, 30, 55, 48]
+  },
+  "54": {
+    "expect_none": true,
+    "should_link": [],
+    "acceptable": [],
+    "should_reject": [5, 18, 50, 11, 22, 51, 30, 48, 12, 35, 4, 15, 21, 23, 60]
+  },
+  "60": {
+    "should_link": [42],
+    "acceptable": [],
+    "should_reject": [40, 23, 3, 9, 49, 39]
   }
 }
