@@ -115,6 +115,20 @@ inspection. Complete evaluations can be replayed without API calls.
 uv run eval_links.py --replay eval/runs/<saved-run>.json
 ```
 
+Replay uses the golden labels stored in the saved file. Add
+`--use-current-cases` to score those same saved assessments against the current
+`eval/link_cases.json`. Both modes use the current deterministic selector and
+leave the saved file untouched.
+
+```bash
+uv run eval_links.py --replay eval/runs/<saved-run>.json --use-current-cases
+```
+
+Golden cases may contain `should_link_one_of` groups. Each group represents one
+required link that any member can fulfil. Case 57 requires articles 59 and 58
+plus either 9 or 15. Returning both alternatives earns one point for that group.
+The reasoning and offline comparison are in [the case 57 review](eval/case57_review.md).
+
 `uv run list_models.py` lists model metadata without generating text. The list
 indicates API visibility, while a generation request checks service availability.
 It does not report billing tier or remaining quota.

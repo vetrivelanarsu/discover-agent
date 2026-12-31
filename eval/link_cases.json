@@ -1,7 +1,8 @@
 {
   "57": {
-    "should_link": [59, 58, 9],
-    "acceptable": [26, 15],
+    "should_link": [59, 58],
+    "should_link_one_of": [[9, 15]],
+    "acceptable": [26],
     "should_reject": [43, 55, 49]
   },
   "55": {

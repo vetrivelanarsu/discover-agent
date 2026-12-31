@@ -33,15 +33,36 @@ def positive_int(value: str) -> int:
     return parsed
 
 
+def required_link_groups(case: dict[str, Any]) -> list[set[int]]:
+    """Each disjoint group is one requirement, satisfied by any member."""
+    used = set(
+        case.get("should_link", [])
+        + case.get("acceptable", [])
+        + case.get("should_reject", [])
+    )
+    groups = []
+    for ids in case.get("should_link_one_of", []):
+        group = set(ids)
+        if not group:
+            raise ValueError("A should_link_one_of group must contain at least one id.")
+        if len(group) != len(ids) or group & used:
+            raise ValueError("Alternative link ids must be unique across groups and labels.")
+        groups.append(group)
+        used.update(group)
+    return groups
+
+
 def score(chosen_ids: list[int], case: dict[str, Any]) -> dict[str, int]:
     chosen = set(chosen_ids)
     should_link = set(case.get("should_link", []))
+    groups = required_link_groups(case)
+    satisfied_groups = sum(bool(chosen & group) for group in groups)
     expect_none = bool(case.get("expect_none"))
     return {
-        "should_link": len(chosen & should_link),
+        "should_link": len(chosen & should_link) + satisfied_groups,
         "acceptable": len(chosen & set(case.get("acceptable", []))),
         "should_reject": len(chosen & set(case.get("should_reject", []))),
-        "missed": len(should_link - chosen),
+        "missed": len(should_link - chosen) + len(groups) - satisfied_groups,
         "expect_none_pass": int(expect_none and not chosen),
         "expect_none_fail": int(expect_none and bool(chosen)),
     }
@@ -133,6 +154,8 @@ def collect_live_run_data(
         if str(article_id) not in cases:
             raise ValueError(f"No golden case for article {article_id}.")
         cases = {str(article_id): cases[str(article_id)]}
+    for case in cases.values():
+        required_link_groups(case)
     planned_requests = len(cases) * runs
     if planned_requests > max_requests:
         raise ValueError(
@@ -217,8 +240,20 @@ def load_replay_file(path: Path) -> dict[str, Any]:
     return data
 
 
-def evaluate_run_data(run_data: dict[str, Any]) -> None:
+def evaluate_run_data(
+    run_data: dict[str, Any], current_cases: dict[str, Any] | None = None,
+) -> None:
     cases = run_data["cases"]
+    if current_cases is not None:
+        missing = set(cases) - set(current_cases)
+        if missing:
+            raise ValueError(f"Current golden set is missing saved cases {sorted(missing)}.")
+    labels = {
+        article_id: current_cases[article_id] if current_cases is not None else case_data["case"]
+        for article_id, case_data in cases.items()
+    }
+    for case in labels.values():
+        required_link_groups(case)
     model = run_data["model"]
     rows = []
     stability_rows = []
@@ -233,7 +268,7 @@ def evaluate_run_data(run_data: dict[str, Any]) -> None:
     total_evaluations = 0
 
     for article_id_text, case_data in cases.items():
-        case = case_data["case"]
+        case = labels[article_id_text]
         reranker_runs = case_data["runs"]
         runs = len(reranker_runs)
         total_evaluations += runs
@@ -296,6 +331,11 @@ def evaluate_run_data(run_data: dict[str, Any]) -> None:
             case.get("should_link", [])
             + case.get("acceptable", [])
             + case.get("should_reject", [])
+            + [
+                candidate_id
+                for group in case.get("should_link_one_of", [])
+                for candidate_id in group
+            ]
         )
         for candidate_id in dict.fromkeys(watched_ids):
             per_run = []
@@ -315,6 +355,8 @@ def evaluate_run_data(run_data: dict[str, Any]) -> None:
                     [article_id_text, str(candidate_id), ", ".join(per_run)]
                 )
 
+    if any(case.get("should_link_one_of") for case in labels.values()):
+        print("\nEach alternative group counts as one required link, fulfilled by any member.")
     print("\nPer-case results")
     print_table(
         [
@@ -402,11 +444,23 @@ def main() -> None:
         type=Path,
         help="Replay a saved eval run without calling Gemini",
     )
+    parser.add_argument(
+        "--use-current-cases", action="store_true",
+        help="Score saved assessments against today's golden labels (requires --replay)",
+    )
     args = parser.parse_args()
+    if args.use_current_cases and args.replay is None:
+        parser.error("--use-current-cases requires --replay")
 
     try:
         if args.replay:
-            evaluate_run_data(load_replay_file(args.replay))
+            current_cases = None
+            if args.use_current_cases:
+                current_cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))
+                print(f"Using current golden labels from {CASES_PATH}")
+            else:
+                print("Using golden labels stored in the saved evaluation")
+            evaluate_run_data(load_replay_file(args.replay), current_cases)
             return
         run_data, saved_path = collect_live_run_data(
             args.model, args.runs, args.article_id, args.max_requests,

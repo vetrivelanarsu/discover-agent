@@ -39,10 +39,13 @@ comparison therefore has more evidence than the reranker sees.
 
 ## Current evaluation expectations
 
-Case 57 requires articles 59, 58 and 9, and treats article 15 as acceptable.
-Consequently, choosing 59, 58 and 15 records two required links, one acceptable
-link and one missed required link. That result reflects the existing editorial
-preference for article 9.
+Case 57 requires articles 59 and 58 plus either article 9 or article 15. The
+golden case expresses this as `should_link_one_of: [[9, 15]]`. The group counts
+as one requirement, and selecting both members earns one point for that group.
+Article 26 remains acceptable but cannot fulfil the third-link requirement.
+
+The original labels required article 9 and treated article 15 as acceptable.
+Those labels remain in the original saved evaluation for comparison.
 
 ## Model comparison
 
@@ -83,14 +86,38 @@ tokens. A separate thinking-token count was absent. There was no retry or
 fallback. The successful replay file is saved locally at
 `eval/runs/gemini-3-5-flash-lite-20261231T063835Z.json`.
 
-## Decision and outstanding work
+## Decision and verification
 
-Keep the current prompt and golden labels pending the owner's editorial
-decision. The full-body comparison supports both candidates
-as useful, but does not establish that article 15 should replace article 9 as
-the required third link.
+Implemented the recommended alternative rule following the user's instruction
+to implement task 1. Article 9 provides a relevant proposed policy response, and
+article 15 provides relevant background on the cause and uncertainty of rising
+fuel prices. Either serves the reader as a third link alongside the same-story
+coverage. This decision follows the article content and does not depend on
+article 15 winning the model's similarity tie-break.
 
-Task 1 remains open for the editorial preference and resulting prompt or golden
-label change. The model availability blocker is resolved. More generations are
-optional evidence and consume additional quota. Model consistency alone is
-insufficient grounds to relabel the golden set.
+The prompt, usefulness floors and link selection code are unchanged. Only the
+golden expectations and their evaluation have changed. Task 1 is complete.
+
+Offline replay of the saved run produced the following results for both the
+similarity baseline and the reranker.
+
+| Labels | Required links fulfilled | Acceptable links | Rejected links selected | Missing requirements |
+| --- | --- | --- | --- | --- |
+| Original saved labels | 2 | 1 | 0 | 1 |
+| Current alternative rule | 3 | 0 | 0 | 0 |
+
+The new score reflects the revised editorial expectation. It establishes no
+improvement in model quality or advantage over the similarity baseline.
+Evidence remains limited to one saved model run.
+
+Use `--use-current-cases` with `--replay` to apply the current labels explicitly.
+Default replay uses the labels stored in the saved file. Both modes use the
+current deterministic selector and leave the saved file untouched.
+
+```bash
+uv run eval_links.py --replay eval/runs/gemini-3-5-flash-lite-20261231T063835Z.json --use-current-cases
+```
+
+All 34 unit tests pass, including either valid alternative, missing requirements,
+duplicate credit prevention and offline replay. No additional Gemini requests
+were made to implement or verify task 1.
