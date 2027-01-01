@@ -1,0 +1,74 @@
+name: Daily article refresh
+
+on:
+  schedule:
+    - cron: '30 3 * * *' # 09:00 Asia/Kolkata (UTC+05:30)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Show limits without fetching articles, accessing the database or calling Gemini
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: discover-corpus-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.17'
+          python-version: '3.12'
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --frozen
+      - name: Ingest and embed within the daily limits
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          REFRESH_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+        run: |
+          if [ "$REFRESH_DRY_RUN" = "true" ]; then
+            uv run --frozen --no-sync scheduled_refresh.py --dry-run
+          else
+            if [ -z "$DATABASE_URL" ] || [ -z "$GEMINI_API_KEY" ]; then
+              echo "Add DATABASE_URL and GEMINI_API_KEY as repository Actions secrets."
+              exit 1
+            fi
+            uv run --frozen --no-sync scheduled_refresh.py \
+              --max-new-articles 10 --max-articles 10 \
+              --max-requests 1 --max-input-chars 20000
+          fi
+      - name: Add execution summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          report = Path('var/refresh/latest.json')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('## Article refresh\n\n')
+              if report.exists():
+                  summary.write('```json\n' + report.read_text() + '\n```\n')
+              else:
+                  summary.write('No execution report: dry run, setup failure, or job stopped before reporting. Check the step logs.\n')
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: refresh-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            var/refresh/latest.json
+            var/refresh/refresh.log
+          if-no-files-found: ignore
+          retention-days: 14

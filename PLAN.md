@@ -120,8 +120,13 @@ mark them done as they finish and record relevant decisions or results here.
   (14 optional Postgres tests skipped). Read-only Supabase verification found the
   saved run and five suggestions; zero Gemini calls or real editor decisions.
   See eval/review_ui_design.md; public authentication remains deployment work.
-- [ ] **12. Schedule ingestion and embedding.** Add a trigger so ingest and
+- [x] **12. Schedule ingestion and embedding.** Add a trigger so ingest and
   embed run on a schedule instead of by hand.
+  Result 2027-01-01 — added the owner-selected daily 09:00 IST GitHub workflow,
+  bounded ingestion/embedding, shared database locking and failure reports; all
+  270 tests pass, including 19 against isolated Postgres, with zero Gemini calls.
+  Activation awaits pushing to the default branch and setting Actions secrets;
+  remote execution remains unverified. See eval/scheduling_design.md.
 
 ## Measure and finish
 

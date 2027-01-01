@@ -78,9 +78,13 @@ clean body text, and inserts new articles into Postgres. It strips URL query
 strings, ignores unsupported media pages and bodies shorter than 500
 characters, and skips URLs already stored in the database.
 
-Each article is reported as `OK`, `SKIPPED`, `TOO SHORT`, or `FAILED`, followed
-by a summary for the run. Individual article failures do not stop the remaining
-feed from being processed.
+The script prints a JSON summary of inserted, skipped, short and failed articles.
+It now defaults to ten article download attempts, including failed downloads;
+existing URLs and unsupported pages do not spend that allowance. Raise it
+explicitly with `--max-articles 20`. Individual article errors can continue within
+the limit, while a source 429 or database failure stops ingestion. Any failure
+returns a nonzero exit code. Scheduled runs and manual ingestion/embedding share
+the database lock described below.
 
 ## Link reranking and quota limits
 
@@ -145,8 +149,8 @@ It does not report billing tier or remaining quota.
 
 The single case-57 check on 2026-12-31 succeeded with Flash-Lite using 2,591 input
 tokens and 830 output tokens. The fallback was listed but was not generation-tested.
-These limits apply to reranking and link evaluation. `embed.py` retains its
-existing batching and retry behavior.
+These limits apply to reranking and link evaluation. Task 12 adds separate
+embedding limits and removes embedding retries, as described below.
 
 ## Headline Writer
 
@@ -650,6 +654,80 @@ not read `.env`, connect to Supabase or call Gemini. The Python suite skips the
 configured. Implementation and verification details are in the
 [review UI notes](eval/review_ui_design.md).
 
+## Daily ingestion and embedding
+
+Task 12 adds [Daily article refresh](.github/workflows/refresh.yml), scheduled
+for **09:00 India time daily** (`30 3 * * *`, UTC). It runs ingestion followed
+by embedding. GitHub schedules run from the default branch and may start late
+under load; public repositories can have schedules disabled after 60 days of
+inactivity. See [GitHub's scheduling documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+
+To activate it:
+
+1. Commit and push these changes to the repository's default branch.
+2. In **Settings → Secrets and variables → Actions → Repository secrets**, add
+   `DATABASE_URL` and `GEMINI_API_KEY` using your existing values. Keep `.env` local.
+3. Open **Actions → Daily article refresh → Run workflow**. Leave **dry_run**
+   checked for an offline configuration check; uncheck it for an explicit live
+   run. The daily scheduled trigger performs live work.
+
+The workflow installs Python 3.12 and the locked uv dependencies, has a 15-minute
+timeout, queues concurrent workflow executions, and retains sanitized summaries
+and logs as artifacts for 14 days. Secrets are available only to the refresh step.
+It does not generate headlines, tags or links. The schedule runs on GitHub, so
+your Mac does not need to stay on.
+
+Default limits per invocation are:
+
+| Work | Limit |
+| --- | --- |
+| Feed | One feed fetch; inspect at most 200 entries |
+| Article downloads | At most 10 attempts, with at least one second between attempts |
+| Embedding backlog | At most 10 articles whose embedding is missing, oldest ID first |
+| Gemini embedding calls | At most one HTTP batch request containing up to 10 inputs |
+| Embedding text | At most 2,000 characters per input and 20,000 total submitted characters |
+| Automatic retries | None; quota, service, timeout and invalid-output failures stop embedding |
+
+These character guards are not exact token counts. Other scripts and projects
+can also consume your provider quota. Increasing `--max-articles` alone does not
+increase the request allowance. Explicit multi-request runs wait 20 seconds
+between embedding batches. Failed calls consume their request and character
+allowances. The model, 768-dimensional normalized vectors and title-plus-first-
+1,500-body-character representation are preserved.
+
+Preview the default limits without database access, HTTP requests or model calls:
+
+```bash
+uv run scheduled_refresh.py --dry-run
+```
+
+Run once with the same limits as the workflow, using `.env`:
+
+```bash
+uv run scheduled_refresh.py
+```
+
+This writes `var/refresh/latest.json` and a rotating `var/refresh/refresh.log`.
+The JSON reports counts, attempted requests, submitted characters, errors and a
+lower bound on the remaining embedding backlog. `limited` means the configured
+work finished with more left for another invocation; `failed` exits nonzero.
+An overlapping invocation exits successfully as `skipped` without external work.
+The next daily invocation gets a fresh allowance; there is no same-run retry.
+
+A transaction advisory lock on a dedicated database connection covers both
+stages and also protects standalone `ingest.py` and `embed.py`. Each job uses two
+database connections while running. Transaction-scoped locking also works with
+transaction pooling. Completed articles and embedding batches commit separately;
+a later failure preserves them. Any ingestion failure skips embedding for that
+invocation. Rerunning checks stored URLs and missing vectors again. Embedding
+writes verify that source text is unchanged, and a changed article rolls back
+its entire batch instead of saving stale vectors.
+
+Task 12 verification passed all 270 Python tests, including 19 against isolated
+local Postgres. No live feed, Supabase or Gemini calls were made, and the GitHub
+workflow has not been executed remotely. Operational details and remaining
+activation steps are in [the scheduling notes](eval/scheduling_design.md).
+
 ## Project structure
 
 ```text
@@ -657,6 +735,9 @@ configured. Implementation and verification details are in the
 ├── ingest.py                 # Fetch and store BBC Business articles
 ├── check_db.py               # Verify the database connection
 ├── review_app.py             # Local review API and frontend server
+├── scheduled_refresh.py      # Bounded ingestion and embedding job
+├── refresh_support.py        # Shared lock and safe error handling
+├── .github/workflows/refresh.yml # Daily GitHub Actions trigger
 ├── web/                      # React interface and browser tests
 ├── sql/                      # Numbered database migrations
 └── src/discover_agent/       # Application package
