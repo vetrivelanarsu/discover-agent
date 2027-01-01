@@ -102,8 +102,8 @@ class ClassificationTests(unittest.TestCase):
         for status in (429, 503, 504):
             requests = []
 
-            def handle(request):
-                requests.append(request)
+            def handle(request, *, record_request=requests.append, status=status):
+                record_request(request)
                 return httpx.Response(status, json={"error": {"code": status, "message": "Test failure"}})
 
             with self.subTest(status=status), self.assertRaises(errors.APIError):
@@ -172,8 +172,8 @@ class ClassificationTests(unittest.TestCase):
             requests = []
             reason = "A routine council report. " + "x" * (length - len("A routine council report. "))
 
-            def handle(request):
-                requests.append(request)
+            def handle(request, *, reason=reason, record_request=requests.append):
+                record_request(request)
                 return httpx.Response(200, json={
                     "candidates": [{"content": {"parts": [{"text": json.dumps({
                         "article_type": "standard", "reason": reason,

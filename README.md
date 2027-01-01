@@ -728,6 +728,34 @@ local Postgres. No live feed, Supabase or Gemini calls were made, and the GitHub
 workflow has not been executed remotely. Operational details and remaining
 activation steps are in [the scheduling notes](eval/scheduling_design.md).
 
+## Python CI checks
+
+The [Pylint workflow](.github/workflows/pylint.yml) now uses Python 3.12 and the
+application/development dependencies from `uv.lock`. Pylint 4.2.0 is a pinned
+development dependency. The daily refresh installs with `--no-dev` so it does
+not need the linter.
+
+Run the same checks locally:
+
+```bash
+uv sync --frozen --group dev
+git ls-files -z '*.py' | xargs -0 uv run --frozen --no-sync pylint
+uv run --frozen --no-sync python -m unittest discover -s tests
+```
+
+CI blocks Pylint fatal errors, errors and warnings. Convention (`C`) and
+refactoring (`R`) suggestions are optional for this plain-script learning
+project; they do not enforce a formatting or docstring policy. To see those
+additional recommendations, append `--enable=C,R` to the Pylint command.
+Intentional broad exception handlers at failure-reporting boundaries and private
+budget access have documented, line-specific exceptions. The corresponding
+warnings remain enabled elsewhere.
+
+The workflow runs on pushes, pull requests and manual dispatch, then runs the
+offline Python tests. It needs no database or Gemini secrets. The 19 optional
+isolated-Postgres tests skip unless their test database is configured. See the
+[CI repair notes](eval/ci_review.md) for the failure findings and verification.
+
 ## Project structure
 
 ```text

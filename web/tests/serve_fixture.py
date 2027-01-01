@@ -1,6 +1,5 @@
 """Browser-test server with in-memory fixtures. Never reads .env or calls a DB/model."""
 
-import json
 import sys
 from contextlib import nullcontext
 from copy import deepcopy
@@ -97,20 +96,20 @@ DATA = fixtures()
 WRITES = []
 
 
-def list_runs(conn, limit=20, offset=0):
+def list_runs(_conn, limit=20, offset=0):
     rows = [{"run_id": key, "article_id": value["state"]["article_id"], "title": (value["state"]["source"] or {}).get("title"),
              "status": value["state"]["status"], "executor": value["state"]["executor"], "persisted_at": value["persisted_at"]}
             for key, value in DATA.items()]
     return {"runs": rows[offset:offset + limit], "next_offset": offset + limit if len(rows) > offset + limit else None}
 
 
-def detail(conn, run_id):
+def detail(_conn, run_id):
     if run_id not in DATA:
         raise PersistenceError("Run was not found.")
     return deepcopy(DATA[run_id])
 
 
-def save(conn, run_id, request, editor):
+def save(_conn, run_id, request, editor):
     if run_id not in DATA:
         raise PersistenceError("Run was not found.")
     versions = {item["version_id"]: item for item in DATA[run_id]["state"]["suggestion_history"]}
@@ -130,9 +129,9 @@ def save(conn, run_id, request, editor):
 
 class FixtureHandler(review_app.ReviewHandler):
     def do_POST(self):
-        global DATA
         if self.path == "/test/reset":
-            DATA = fixtures()
+            DATA.clear()
+            DATA.update(fixtures())
             WRITES.clear()
             self.respond(200, {"reset": True})
         else:

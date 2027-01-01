@@ -467,13 +467,13 @@ def main() -> None:
         )
     except errors.APIError as exc:
         print(api_error_message(exc))
-        raise SystemExit(1)
+        raise SystemExit(1) from None
     except httpx.HTTPError:
         print("Gemini connection failed. Stopped without retrying.")
-        raise SystemExit(1)
+        raise SystemExit(1) from None
     except ValueError as exc:
         print(exc)
-        raise SystemExit(1)
+        raise SystemExit(1) from None
     print(f"\nSaved run file: {saved_path}")
     evaluate_run_data(run_data)
 

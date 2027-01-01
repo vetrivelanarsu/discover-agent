@@ -31,7 +31,7 @@ jobs:
           python-version: '3.12'
           enable-cache: true
       - name: Install locked dependencies
-        run: uv sync --frozen
+        run: uv sync --frozen --no-dev
       - name: Ingest and embed within the daily limits
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

@@ -48,7 +48,7 @@ def saved_state(status="complete"):
 
 def connection():
     conn = Mock()
-    conn.transaction.side_effect = lambda: nullcontext()
+    conn.transaction.side_effect = nullcontext
     return conn
 
 
@@ -276,7 +276,7 @@ class OrchestratorPersistenceTests(unittest.TestCase):
         connect.assert_not_called()
 
     def invoke_save(self, executor, state, output, *, database_error=False, file_error=False):
-        def persist(conn, actual):
+        def persist(_conn, actual):
             self.assertEqual(actual, state)
             if not file_error:
                 self.assertEqual(RunState.model_validate_json(output.read_text()), state)

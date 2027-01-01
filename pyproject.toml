@@ -25,3 +25,21 @@ discover-agent = "discover_agent:main"
 [build-system]
 requires = ["uv_build>=0.12.17,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pylint==4.2.0",
+]
+
+[tool.pylint.main]
+py-version = "3.12"
+persistent = false
+
+[tool.pylint.messages_control]
+# Gate correctness errors and warnings. Convention/refactoring advice is optional
+# for this plain-script learning project, not an enforced formatting policy.
+disable = ["C", "R"]
+
+[tool.pylint.reports]
+reports = false
+score = false

@@ -179,7 +179,7 @@ def run_round(state, factory, budget, rejected, number):
             local_budget = None
         record.status = "completed"
         return True
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
         budget.stop()
         message = safe_error(exc)
         if local_budget is not None:

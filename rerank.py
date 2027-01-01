@@ -395,13 +395,13 @@ def main() -> None:
             result = rerank_article(conn, client, args.article_id, model=args.model)
         except ValueError as exc:
             print(exc)
-            raise SystemExit(1)
+            raise SystemExit(1) from None
         except errors.APIError as exc:
             print(api_error_message(exc))
-            raise SystemExit(1)
+            raise SystemExit(1) from None
         except httpx.HTTPError:
             print("Gemini connection failed. Stopped without retrying.")
-            raise SystemExit(1)
+            raise SystemExit(1) from None
 
     actual_model = result.model or "none (no candidates)"
     fallback_label = (

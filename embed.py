@@ -112,7 +112,7 @@ def embed_articles(conn, *, max_articles=DEFAULT_MAX_ARTICLES, max_requests=DEFA
         result["remaining_at_least"] -= result["embedded"]
         if result["remaining_at_least"]:
             result["status"] = "limited"
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
         result.update(status="failed", error=safe_error(exc))
         result["remaining_at_least"] -= result["embedded"]
     return result
@@ -137,7 +137,7 @@ def main():
     except JobAlreadyRunning:
         print("Skipped: another ingestion or embedding job is running.")
         return 0
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
         print(safe_error(exc))
         return 1
 

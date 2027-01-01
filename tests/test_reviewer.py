@@ -293,8 +293,8 @@ class ReviewGenerationTests(unittest.TestCase):
         for status in (429, 503, 504):
             requests = []
 
-            def handle(request):
-                requests.append(request)
+            def handle(request, *, record_request=requests.append, status=status):
+                record_request(request)
                 return httpx.Response(status, json={"error": {"code": status, "message": "private-api-detail"}})
 
             with self.subTest(status=status):

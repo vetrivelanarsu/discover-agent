@@ -15,7 +15,7 @@ from graph_budget import GraphRequestBudget
 from graph_pipeline import run_graph_pipeline
 from orchestrate import main, save_run
 from shared_state import RunState
-from test_orchestrate import BODY, SCHEMAS, database, success_payload
+from test_orchestrate import BODY, database, success_payload
 
 
 BRANCHES = {"HeadlineResponse", "TagResponse", "RerankResponse"}
@@ -202,7 +202,7 @@ class GraphPipelineTests(unittest.TestCase):
         budget = GraphRequestBudget(interval_seconds=20, clock=lambda: now[0])
         waiting_threads = set()
         both_waiting = threading.Event()
-        original_wait = budget._condition.wait
+        original_wait = budget._condition.wait  # pylint: disable=protected-access  # Coordinated budget internals.
 
         def wait(timeout):
             waiting_threads.add(threading.get_ident())
@@ -216,7 +216,7 @@ class GraphPipelineTests(unittest.TestCase):
             else:
                 self.assertTrue(both_waiting.wait(3))
 
-        with patch.object(budget._condition, "wait", side_effect=wait):
+        with patch.object(budget._condition, "wait", side_effect=wait):  # pylint: disable=protected-access  # Coordinated budget internals.
             state, requests, *_ = self.run_flow(budget=budget, hook=hook, fail_schemas=BRANCHES)
         self.assertEqual(len(requests), 2)
         self.assertEqual(budget.used, 2)
@@ -233,7 +233,7 @@ class GraphPipelineTests(unittest.TestCase):
             with self.subTest(failure=failure):
                 state, requests, *_ = self.run_flow(
                     fail_schemas={"RerankResponse"}, failure=failure,
-                    hook=lambda schema: barrier.wait() if schema in BRANCHES else None,
+                    hook=lambda schema, barrier=barrier: barrier.wait() if schema in BRANCHES else None,
                 )
                 self.assertEqual(len(requests), 4)
                 self.assertEqual([item[0] for item in requests].count("RerankResponse"), 1)

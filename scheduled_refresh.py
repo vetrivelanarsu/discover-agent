@@ -25,22 +25,24 @@ def run_refresh(*, max_new_articles=10, max_articles=10, max_requests=1, max_inp
         with job_database() as (conn, check_lock):
             with httpx.Client(headers={"User-Agent": ingest.USER_AGENT},
                               follow_redirects=True, timeout=30.0) as client:
-                result["ingestion"] = ingest.ingest_articles(
+                ingestion = ingest.ingest_articles(
                     conn, client, max_articles=max_new_articles, check_lock=check_lock,
                 )
-            if result["ingestion"]["failed"]:
+                result["ingestion"] = ingestion
+            if ingestion["failed"]:
                 result.update(status="failed", error="Ingestion had failures; embedding was not started.")
             else:
-                result["embedding"] = embed.embed_articles(
+                embedding = embed.embed_articles(
                     conn, max_articles=max_articles, max_requests=max_requests,
                     max_input_chars=max_input_chars, check_lock=check_lock,
                 )
-                result["status"] = result["embedding"]["status"]
-                if result["status"] == "complete" and result["ingestion"]["limited"]:
+                result["embedding"] = embedding
+                result["status"] = embedding["status"]
+                if result["status"] == "complete" and ingestion["limited"]:
                     result["status"] = "limited"
     except JobAlreadyRunning:
         result.update(status="skipped", error="Another ingestion or embedding job holds the lock.")
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # Keep persisted failure reports safe.
         result.update(status="failed", error=safe_error(exc))
     result["finished_at"] = datetime.now(timezone.utc).isoformat()
     return result

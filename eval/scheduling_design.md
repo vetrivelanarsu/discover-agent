@@ -6,7 +6,7 @@ dry run selected by default. No Mac scheduler is installed or required.
 
 ## Workflow and activation
 
-`.github/workflows/refresh.yml` uses Python 3.12, uv 0.12.17 and `uv sync --frozen`.
+`.github/workflows/refresh.yml` uses Python 3.12, uv 0.12.17 and `uv sync --frozen --no-dev`.
 Its job has a 15-minute timeout, read-only repository permissions and a single
 concurrency group with cancellation disabled. The refresh step alone receives
 `DATABASE_URL` and `GEMINI_API_KEY` from repository Actions secrets. Missing
@@ -16,6 +16,9 @@ The workflow and documentation are ready to commit. Activation requires pushing
 to the default branch and configuring those two secrets. No commits, pushes,
 secret uploads, live workflow dispatches or production database writes were
 performed during implementation. Remote execution remains unverified.
+
+Owner follow-up: screenshots later confirmed the workflow was pushed to `main`
+and a manual run successfully requested. The resulting job status was not shown.
 
 GitHub schedules are best-effort and can be delayed or dropped under load. They
 only run from the default branch; public repositories disable scheduled workflows

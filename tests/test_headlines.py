@@ -15,7 +15,7 @@ from headlines import (
     HeadlineDraft, HeadlineResponse, build_prompt, check_headline, check_response,
     generate_headlines, headline_article, main,
 )
-from rerank import MAX_PROMPT_CHARS, MODEL, RequestBudget
+from rerank import MAX_PROMPT_CHARS, RequestBudget
 
 
 TITLE = "Tandridge plans winter support"
@@ -194,8 +194,8 @@ class HeadlineGenerationTests(unittest.TestCase):
         for status in (429, 503, 504):
             requests = []
 
-            def handle(request):
-                requests.append(request)
+            def handle(request, *, record_request=requests.append, status=status):
+                record_request(request)
                 return httpx.Response(status, json={"error": {"code": status, "message": "Test error"}})
 
             with self.subTest(status=status), self.assertRaises(errors.APIError):

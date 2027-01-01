@@ -121,14 +121,14 @@ def ingest_articles(conn, client, *, max_articles=DEFAULT_MAX_ARTICLES,
                 result["inserted" if inserted else "skipped"] += 1
             except psycopg.Error:
                 raise
-            except Exception as exc:
+            except Exception as exc:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
                 result["failed"] += 1
                 result["error"] = safe_error(exc)
                 if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
                     break
             finally:
                 last_request_at = monotonic()
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
         result["failed"] += 1
         result["error"] = safe_error(exc)
     return result
@@ -149,7 +149,7 @@ def main():
     except JobAlreadyRunning:
         print("Skipped: another ingestion or embedding job is running.")
         return 0
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
         print(safe_error(exc))
         return 1
 

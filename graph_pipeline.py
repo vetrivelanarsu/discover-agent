@@ -54,7 +54,7 @@ def _run_initial_graph(
             return loaded
         try:
             candidates = sequential.retrieve_links(conn, source.id, embedding)
-        except Exception as exc:
+        except Exception as exc:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
             return NodeOutcome("failed", value=loaded, error=exc)
         return LoadedEvidence(source, True, candidates)
 
@@ -96,7 +96,7 @@ def _run_initial_graph(
             return result
         except BudgetStopped:
             return NodeOutcome("skipped", detail="Request cancelled before starting because the run stopped.")
-        except Exception as exc:
+        except Exception as exc:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
             # Close the gate in the worker immediately, before the controller
             # collects this future. Already admitted requests are allowed to finish.
             budget.stop()

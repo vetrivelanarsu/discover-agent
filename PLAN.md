@@ -125,8 +125,11 @@ mark them done as they finish and record relevant decisions or results here.
   Result 2027-01-01 — added the owner-selected daily 09:00 IST GitHub workflow,
   bounded ingestion/embedding, shared database locking and failure reports; all
   270 tests pass, including 19 against isolated Postgres, with zero Gemini calls.
-  Activation awaits pushing to the default branch and setting Actions secrets;
-  remote execution remains unverified. See eval/scheduling_design.md.
+  The owner's screenshots confirm the workflow was pushed to main and a manual
+  run requested; its result remains unverified. See eval/scheduling_design.md.
+  CI follow-up — aligned Pylint with Python 3.12 and locked dependencies, fixed
+  lint findings and documented an errors/warnings gate. Pylint, 251 Python tests
+  and 13 browser tests pass locally; 19 optional DB tests skipped. See eval/ci_review.md.
 
 ## Measure and finish
 

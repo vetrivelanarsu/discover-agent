@@ -19,7 +19,7 @@ def main() -> None:
             for model in client.models.list():
                 if "generateContent" in (model.supported_actions or []):
                     print(model.name)
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
         # API errors can contain URLs or credentials. Report only safe fields.
         print(f"Model listing failed ({type(exc).__name__}, code {getattr(exc, 'code', None)}).")
         sys.exit(1)

@@ -151,7 +151,7 @@ class ReviewLoopTests(unittest.TestCase):
                 self.assertEqual(len(state.final_accepted_ids), 5)
 
     def test_code_rejections_are_sent_with_their_reasons(self):
-        def override(schema, prompt, payload):
+        def override(schema, _prompt, payload):
             if schema == "HeadlineResponse":
                 payload["headlines"][2]["text"] = "Unsupported!"
             if schema == "TagResponse":
@@ -183,7 +183,7 @@ class ReviewLoopTests(unittest.TestCase):
                     self.assertEqual(state.status, "complete")
 
     def test_withdrawal_needs_no_review_and_does_not_refill_slots(self):
-        def override(schema, prompt, payload):
+        def override(schema, _prompt, payload):
             if schema in REPAIR_SCHEMAS:
                 for decision in payload["decisions"]:
                     decision["replacement"] = None
@@ -199,7 +199,7 @@ class ReviewLoopTests(unittest.TestCase):
                 self.assertEqual(state.output_tokens_reserved, 6912)
 
     def test_unchanged_replacement_stops_its_lineage_without_model_review(self):
-        def override(schema, prompt, payload):
+        def override(schema, _prompt, payload):
             if schema == "HeadlineRegeneration":
                 payload["decisions"][0]["replacement"] = {"text": GOOD_HEADLINES[0].upper() + "."}
             return payload
@@ -210,7 +210,7 @@ class ReviewLoopTests(unittest.TestCase):
         self.assertFalse(next(item for item in current_items(state) if item.status == "rejected").retryable)
 
     def test_code_rejected_replacement_gets_one_more_attempt_without_wasted_review(self):
-        def override(schema, prompt, payload):
+        def override(schema, _prompt, payload):
             if schema == "HeadlineRegeneration" and payload["decisions"][0]["replaces_id"].endswith("v0"):
                 payload["decisions"][0]["replacement"] = {"text": "Council weighs aid!"}
             return payload
@@ -222,7 +222,7 @@ class ReviewLoopTests(unittest.TestCase):
         self.assertEqual(state.loop_stop_reason, "no_rejections")
 
     def test_reordered_responses_are_matched_by_version_id(self):
-        def override(schema, prompt, payload):
+        def override(schema, _prompt, payload):
             if schema in REPAIR_SCHEMAS or schema == "ReviewResponse":
                 payload["decisions"].reverse()
             return payload
@@ -260,7 +260,7 @@ class ReviewLoopTests(unittest.TestCase):
                 self.assertEqual(state.loop_stop_reason, "no_rejections")
 
     def test_unknown_initial_total_usage_stops_regeneration_not_counted_as_zero(self):
-        def usage(schema, prompt, data):
+        def usage(schema, _prompt, data):
             if schema == "ClassificationResponse":
                 data.pop("totalTokenCount")
             return data
@@ -274,7 +274,7 @@ class ReviewLoopTests(unittest.TestCase):
                 self.assertFalse(state.token_usage_complete["total_token_count"])
 
     def test_unknown_regeneration_total_usage_stops_a_later_round(self):
-        def usage(schema, prompt, data):
+        def usage(schema, _prompt, data):
             if schema == "HeadlineRegeneration":
                 data.pop("totalTokenCount")
             return data
@@ -288,7 +288,7 @@ class ReviewLoopTests(unittest.TestCase):
         for executor in EXECUTORS:
             for failing_stage in ("HeadlineRegeneration", "replacement_review"):
                 for failure in (429, 503, 504, "timeout"):
-                    def override(schema, prompt, payload):
+                    def override(schema, prompt, payload, *, failing_stage=failing_stage, failure=failure):
                         fail = schema == failing_stage or (failing_stage == "replacement_review" and schema == "ReviewResponse" and '"accepted_context"' in prompt)
                         if fail:
                             if failure == "timeout":
@@ -314,7 +314,7 @@ class ReviewLoopTests(unittest.TestCase):
 
     def test_bad_generation_id_coverage_is_atomic_and_stops_without_review(self):
         for mode in ("duplicate", "foreign", "missing", "blank_reason"):
-            def override(schema, prompt, payload):
+            def override(schema, _prompt, payload, *, mode=mode):
                 if schema == "HeadlineRegeneration":
                     if mode == "duplicate":
                         payload["decisions"] *= 2
@@ -349,7 +349,7 @@ class ReviewLoopTests(unittest.TestCase):
         self.assertEqual(state.reported_token_usage["total_token_count"], 770)
 
     def test_later_generator_failure_preserves_earlier_unreviewed_replacement(self):
-        def override(schema, prompt, payload):
+        def override(schema, _prompt, payload):
             if schema == "TagRegeneration":
                 return httpx.Response(503, json={"error": {"code": 503, "message": "private-service-detail"}})
             return payload
@@ -366,7 +366,7 @@ class ReviewLoopTests(unittest.TestCase):
 
     def test_replacements_are_checked_against_accepted_headlines_and_tags(self):
         for kind in ("headline", "tag"):
-            def override(schema, prompt, payload):
+            def override(schema, _prompt, payload, *, kind=kind):
                 if kind == "tag" and schema == "TagResponse":
                     payload["tags"] = ["public-policy", "sports"]
                 if schema == "HeadlineRegeneration":
@@ -389,7 +389,7 @@ class ReviewLoopTests(unittest.TestCase):
             (42, "explainer", 2, "below the existing selection floor"),
             (42, "not_useful", 4, "not useful"),
         ):
-            def override(schema, prompt, payload):
+            def override(schema, _prompt, payload, *, category=category, score=score, target_id=target_id):
                 if schema == "LinkRegeneration":
                     payload["decisions"][0]["replacement"] = {"id": target_id, "classification": category, "usefulness": score}
                 return payload
@@ -406,7 +406,7 @@ class ReviewLoopTests(unittest.TestCase):
             conn = database()
             original_execute = conn.execute.side_effect
 
-            def execute(query, params):
+            def execute(query, params, *, original_execute=original_execute):
                 cursor = original_execute(query, params)
                 if "order by embedding" in query:
                     cursor.fetchall.return_value = [(42, "Food help", "Food support evidence", 0.8), (43, "Winter plan", BODY, 0.7)]
@@ -414,7 +414,7 @@ class ReviewLoopTests(unittest.TestCase):
 
             conn.execute.side_effect = execute
 
-            def override(schema, prompt, payload):
+            def override(schema, _prompt, payload, *, replacement_id=replacement_id):
                 if schema == "RerankResponse":
                     payload["assessments"].append({"id": 43, "classification": "same_story", "usefulness": 4, "reason": "Same proposal."})
                 if schema == "LinkRegeneration":
@@ -430,7 +430,7 @@ class ReviewLoopTests(unittest.TestCase):
                 self.assertTrue(any(expected_reason in reason for reason in rejected[0].reasons))
 
     def test_empty_initial_review_can_regenerate_code_rejections(self):
-        def override(schema, prompt, payload):
+        def override(schema, _prompt, payload):
             if schema == "HeadlineResponse":
                 payload["headlines"] = [{"text": ""}, {"text": "!"}, {"text": "ALL CAPS"}]
             if schema == "TagResponse":
@@ -453,7 +453,7 @@ class ReviewLoopTests(unittest.TestCase):
                 self.assertEqual(state.regeneration_rounds, [])
 
     def test_oversized_feedback_stops_before_spending_on_a_round(self):
-        def override(schema, prompt, payload):
+        def override(schema, _prompt, payload):
             if schema == "HeadlineResponse":
                 payload["headlines"][0]["text"] = "x" * 17000
             return payload
@@ -486,7 +486,7 @@ class ReviewLoopTests(unittest.TestCase):
 
     def test_unfinished_generation_is_not_applied_or_retried_and_retains_usage(self):
         for finish in ("MAX_TOKENS", "SAFETY"):
-            def override(schema, prompt, payload):
+            def override(schema, _prompt, payload, *, finish=finish):
                 if schema == "HeadlineRegeneration":
                     return httpx.Response(200, json={
                         "candidates": [{"content": {"parts": [{"text": json.dumps(payload)}]}, "finishReason": finish}],
@@ -503,7 +503,7 @@ class ReviewLoopTests(unittest.TestCase):
                 self.assertIn("headline-1-v0", state.current_suggestion_ids)
 
     def test_unchanged_link_with_new_reason_is_not_a_repair(self):
-        def override(schema, prompt, payload):
+        def override(schema, _prompt, payload):
             if schema == "LinkRegeneration":
                 payload["decisions"][0]["replacement"] = {"id": 42, "classification": "related", "usefulness": 4}
             return payload

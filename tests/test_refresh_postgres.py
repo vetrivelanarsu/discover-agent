@@ -64,7 +64,7 @@ class RefreshPostgresTests(unittest.TestCase):
 
     def test_source_change_rolls_back_every_write_in_that_batch(self):
         self.seed(2)
-        def changed(client, texts):
+        def changed(_client, _texts):
             self.conn.execute("UPDATE articles SET body = 'Changed source' WHERE id = 2")
             return [[1.0] + [0.0] * 767] * 2
         with patch('embed.embed_batch', side_effect=changed):

@@ -137,7 +137,7 @@ class ConcurrentBudgetTests(unittest.TestCase):
         def advance(timeout):
             now[0] += timeout
 
-        with patch.object(budget._condition, "wait", side_effect=advance) as wait:
+        with patch.object(budget._condition, "wait", side_effect=advance) as wait:  # pylint: disable=protected-access  # Coordinated budget internals.
             budget.for_stage("b").reserve()
         wait.assert_called_once_with(timeout=15)
         self.assertEqual(budget.last_request_at, 20)
@@ -148,13 +148,13 @@ class ConcurrentBudgetTests(unittest.TestCase):
         first, second = budget.for_stage("first"), budget.for_stage("second")
         first.reserve()
         waiting = threading.Event()
-        original_wait = budget._condition.wait
+        original_wait = budget._condition.wait  # pylint: disable=protected-access  # Coordinated budget internals.
 
         def wait(timeout):
             waiting.set()
             return original_wait(timeout)
 
-        with patch.object(budget._condition, "wait", side_effect=wait), ThreadPoolExecutor(max_workers=1) as pool:
+        with patch.object(budget._condition, "wait", side_effect=wait), ThreadPoolExecutor(max_workers=1) as pool:  # pylint: disable=protected-access  # Coordinated budget internals.
             pending = pool.submit(second.reserve)
             try:
                 self.assertTrue(waiting.wait(2))

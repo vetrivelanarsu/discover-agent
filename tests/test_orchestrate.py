@@ -26,7 +26,7 @@ SCHEMAS = ["ClassificationResponse", "HeadlineResponse", "TagResponse", "RerankR
 def database(embedding=True, candidates=True, missing_source=False):
     conn = Mock()
 
-    def execute(query, params):
+    def execute(query, _params):
         cursor = Mock()
         if query == "select id, title, body, embedding from articles where id = %s":
             cursor.fetchone.return_value = None if missing_source else (60, TITLE, BODY, [0.1] if embedding else None)

@@ -127,7 +127,7 @@ class QuotaTests(unittest.TestCase):
         result = RerankResult(requested_model=MODEL, model=MODEL, candidates=[], chosen=[])
         quota_error = errors.ClientError(429, {"error": {"code": 429, "message": "Quota"}})
 
-        def rerank(*args, budget, **kwargs):
+        def rerank(*_args, budget, **_kwargs):
             budget.interval_seconds = 0
             budget.reserve()
             if budget.used == 2:

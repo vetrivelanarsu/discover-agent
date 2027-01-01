@@ -8,7 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
-import feedparser
 import httpx
 import psycopg
 from google import genai
@@ -134,8 +133,8 @@ class EmbeddingTests(unittest.TestCase):
     def test_sdk_retries_are_disabled_at_request_level(self):
         for code in (429, 503, 504):
             calls = []
-            def handle(request):
-                calls.append(request)
+            def handle(request, *, record_call=calls.append, code=code):
+                record_call(request)
                 return httpx.Response(code, json={'error': {'code': code, 'message': 'Test error'}})
             with self.subTest(code=code), genai.Client(api_key='test-key', vertexai=False, http_options=types.HttpOptions(
                 client_args={'transport': httpx.MockTransport(handle)}, retry_options=types.HttpRetryOptions(attempts=5),
@@ -147,7 +146,7 @@ class EmbeddingTests(unittest.TestCase):
             self.assertEqual(len(json.loads(calls[0].content)['requests']), 2)
 
     def test_valid_sdk_batch_is_normalized_and_preserves_dimensions(self):
-        def handle(request):
+        def handle(_request):
             return httpx.Response(200, json={'embeddings': [{'values': [3.0, 4.0] + [0.0] * 766}]})
         with genai.Client(api_key='test-key', vertexai=False, http_options=types.HttpOptions(client_args={'transport': httpx.MockTransport(handle)})) as client:
             vectors = embed.embed_batch(client, ['Example'])
@@ -235,17 +234,17 @@ class RefreshRunnerTests(unittest.TestCase):
         with patch('scheduled_refresh.job_database', return_value=nullcontext((Mock(), Mock()))), patch('scheduled_refresh.httpx.Client'), patch('scheduled_refresh.ingest.ingest_articles', return_value=result), patch('scheduled_refresh.embed.embed_articles') as embeddings:
             report = scheduled_refresh.run_refresh()
         self.assertEqual(report['status'], 'failed')
-        self.assertEqual(report['ingestion']['inserted'], 2)
+        self.assertEqual(report['ingestion'], result)
         self.assertIsNone(report['embedding'])
         embeddings.assert_not_called()
 
     def test_order_and_budgets_are_shared_with_both_steps(self):
         events = []
-        def ingest_step(*args, **kwargs):
+        def ingest_step(*_args, **kwargs):
             events.append('ingest')
             self.assertEqual(kwargs['max_articles'], 3)
             return {'failed': 0, 'limited': False}
-        def embed_step(*args, **kwargs):
+        def embed_step(*_args, **kwargs):
             events.append('embed')
             self.assertEqual((kwargs['max_articles'], kwargs['max_requests'], kwargs['max_input_chars']), (4, 1, 5000))
             return {'status': 'limited'}

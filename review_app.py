@@ -198,7 +198,7 @@ class ReviewHandler(BaseHTTPRequestHandler):
             self.error(503, "The saved runs database is unavailable. Please try again.")
         except (ConnectionError, TimeoutError):
             self.close_connection = True
-        except Exception:
+        except Exception:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
             self.error(500, "This review request could not be completed.")
 
     def post_decision(self, run_id):

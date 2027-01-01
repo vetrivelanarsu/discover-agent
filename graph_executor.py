@@ -71,7 +71,7 @@ def run_node(node: Node, outcomes: Mapping[str, NodeOutcome]) -> NodeOutcome:
         if outcome.status not in {"completed", "failed", "skipped"}:
             raise ValueError("Node returned a nonterminal outcome.")
         return outcome
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
         # The controller decides how to report an exception safely. Never log it here.
         return NodeOutcome("failed", error=exc)
 
@@ -116,7 +116,7 @@ def execute_graph(
                         choices.append(enabled)
                         if on_edge:
                             on_edge(edge, enabled)
-                except Exception as exc:
+                except Exception as exc:  # pylint: disable=broad-exception-caught  # Preserve safe failure reporting.
                     finish(name, NodeOutcome("failed", error=exc))
                     continue
                 if choices and not any(choices):

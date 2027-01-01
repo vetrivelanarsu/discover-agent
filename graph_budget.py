@@ -90,7 +90,7 @@ class StageRequestBudget:
         self.token_usage = dict(usage)
 
     def reserve(self):
-        self.parent._reserve(self)
+        self.parent._reserve(self)  # pylint: disable=protected-access  # Coordinated budget internals.
 
 
 class SequentialRunBudget:
@@ -113,7 +113,7 @@ class SequentialRunBudget:
     def stop(self):
         self.stopped = True
 
-    def for_stage(self, name, output_token_cap=0):
+    def for_stage(self, name, output_token_cap=0):  # pylint: disable=unused-argument  # Shared budget interface.
         return StageRequestBudget(self, output_token_cap)
 
     def _reserve(self, stage):
