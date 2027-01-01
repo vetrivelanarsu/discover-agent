@@ -12,3 +12,9 @@ eval/runs/
 # Virtual environments
 .venv
 .env
+
+# Review frontend builds and browser-test output
+web/node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/

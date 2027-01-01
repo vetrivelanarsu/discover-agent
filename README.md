@@ -17,6 +17,7 @@ The project currently includes:
 - Idempotent inserts, allowing ingestion to be run repeatedly
 - A Headline Writer with structured output and deterministic checks
 - Transactional run/suggestion persistence and append-only editor decisions
+- A local React review page for saved runs, editor decisions and execution traces
 
 ## Stack
 
@@ -25,6 +26,7 @@ The project currently includes:
 - Gemini through `google-genai`
 - psycopg 3 for database access
 - Pydantic for structured schemas
+- React and Vite for the review page; Playwright for browser tests
 
 ## Setup
 
@@ -581,8 +583,8 @@ receive human decisions; withdrawn versions have no content to decide on.
 The command prints a decision UUID before writing. If delivery fails with an
 uncertain outcome, repeat the same command with `--decision-id UUID` to prevent
 a duplicate event. A new judgment needs a new UUID. Database triggers reject
-updates/deletes to decision history. Editor labels identify local CLI actions;
-web authentication belongs to task 11. The migration enables row security
+updates/deletes to decision history. Editor labels identify local operator actions;
+the review page below uses the label supplied when its server starts. The migration enables row security
 without browser policies, so database access stays with the backend connection.
 
 All 224 tests pass, including 14 real Postgres integration tests against a
@@ -594,12 +596,68 @@ versions, as confirmed by the command output.
 See the [persistence notes](eval/persistence_design.md) for transaction behavior
 and integration-test setup.
 
+## Review saved runs in the browser
+
+Task 11 adds a local review page. It displays the saved article beside its current
+headline, tag and link suggestions. Accept and reject buttons record editor
+decisions through the existing persistence functions. Viewing runs and saving
+decisions make no Gemini requests; this server only needs `DATABASE_URL`.
+
+With migration 003 already applied and at least one run persisted, install and
+build the frontend using Node.js 22.12 or newer, then start the Python server:
+
+```bash
+npm --prefix web ci
+npm --prefix web run build
+uv run review_app.py --editor YOUR_NAME
+```
+
+Open [the local review page](http://127.0.0.1:8000). Use `--port 8001` if the
+default port is occupied. Select a saved run from the dropdown; older runs load
+in pages of 20. A link such as `http://127.0.0.1:8000/?run=RUN_ID` selects a
+specific run. For frontend changes, `npm --prefix web run dev` rebuilds the files
+on save; keep the Python server running and refresh the browser.
+
+Machine verdicts and editor decisions appear separately. You can add a note,
+change a decision later, inspect prior suggestion versions and read saved linked
+article evidence. The execution trace shows initial stages, conditional routes,
+model attempts, regeneration history and the editor decision log. Incomplete
+runs retain available suggestions, and unknown token usage stays explicitly unknown.
+
+A save is shown as confirmed only after the server acknowledges its event.
+Failed saves offer **Retry save** with the original decision ID and note. Pending
+events survive a reload in the same tab through session storage. Reloading also
+reconciles decisions that committed before their acknowledgement was lost. A new
+judgment gets a new event; delivery retries do not duplicate it.
+
+The server binds to `127.0.0.1` for a single local operator. The `--editor` value
+is an audit label, not a verified login, and the browser cannot override it.
+Database credentials stay in Python. Public hosting and multi-user authentication
+remain deployment work; this server is intended for local review.
+
+Run the Python and browser checks with:
+
+```bash
+uv run python -m unittest discover -s tests
+npm --prefix web exec -- playwright install chromium
+npm --prefix web run build
+npm --prefix web test
+```
+
+Browser tests start a separate server with synthetic, in-memory runs. They do
+not read `.env`, connect to Supabase or call Gemini. The Python suite skips the
+14 optional Postgres integration tests unless their isolated test database is
+configured. Implementation and verification details are in the
+[review UI notes](eval/review_ui_design.md).
+
 ## Project structure
 
 ```text
 .
 ├── ingest.py                 # Fetch and store BBC Business articles
 ├── check_db.py               # Verify the database connection
+├── review_app.py             # Local review API and frontend server
+├── web/                      # React interface and browser tests
 ├── sql/                      # Numbered database migrations
 └── src/discover_agent/       # Application package
 ```

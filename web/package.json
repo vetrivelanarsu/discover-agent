@@ -1,0 +1,14 @@
+{
+  "name": "discover-review",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {"node": ">=22.12.0"},
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
+    "test": "playwright test"
+  },
+  "dependencies": {"react": "19.3.1", "react-dom": "19.3.1"},
+  "devDependencies": {"@playwright/test": "1.66.1", "vite": "8.4.6"}
+}

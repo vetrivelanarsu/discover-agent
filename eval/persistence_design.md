@@ -27,8 +27,9 @@ deleting that article clears the foreign key while preserving the run snapshot.
 Saving a failed load never creates an article row.
 
 Row-level security is enabled without browser policies. The Python commands use
-the backend `DATABASE_URL`; no credentials are exposed to a browser. UI access
-and authentication remain task 11. `persisted_at` records storage time, not an
+the backend `DATABASE_URL`; no credentials are exposed to a browser. Task 11 now
+provides a local review UI with a server-configured editor label; public access
+and authenticated multi-user identity remain deployment work. `persisted_at` records storage time, not an
 invented generation start time. Detailed latency and monetary cost remain task 14.
 
 ## Writes and recovery
@@ -75,7 +76,8 @@ deterministic history and the latest recorded judgment per version.
 The CLI prints the decision UUID before attempting the database write. If the
 connection fails with an uncertain commit outcome, the operator can retry with
 that same `--decision-id`. The required editor label is audit metadata for this
-local CLI, not authentication. A future web backend must derive identity from
+local CLI, not authentication. The local review backend similarly assigns its
+startup label server-side. A future public backend must derive identity from
 its authenticated user rather than trusting a browser-supplied label.
 
 ## Commands

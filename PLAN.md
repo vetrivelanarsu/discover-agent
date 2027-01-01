@@ -112,9 +112,14 @@ mark them done as they finish and record relevant decisions or results here.
   terminal output confirms migration 003 applied and run
   61005b359ad44b099720b6868946c36b saved with five suggestion versions in Supabase.
   See eval/persistence_design.md.
-- [ ] **11. Build a small React page.** Show the article on one side and
+- [x] **11. Build a small React page.** Show the article on one side and
   suggestions on the other, with accept and reject buttons and a trace panel
   showing which path the article took.
+  Result 2027-01-01 — added a local React review page with persisted decisions,
+  retry recovery and execution traces; 224 Python and 13 browser tests pass
+  (14 optional Postgres tests skipped). Read-only Supabase verification found the
+  saved run and five suggestions; zero Gemini calls or real editor decisions.
+  See eval/review_ui_design.md; public authentication remains deployment work.
 - [ ] **12. Schedule ingestion and embedding.** Add a trigger so ingest and
   embed run on a schedule instead of by hand.
 
