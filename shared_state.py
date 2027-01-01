@@ -8,6 +8,7 @@ from headlines import HeadlineResult
 from rerank import RerankResult, RetrievedCandidate
 from reviewer import ArticleEvidence, ReviewInput, ReviewLink, ReviewResult
 from tagger import TagResult
+from run_metrics import RunMetrics
 
 
 StageName = Literal["load", "classify", "headlines", "tags", "links", "review"]
@@ -121,6 +122,7 @@ class RunState(BaseModel):
     reported_token_usage: dict[str, int] = Field(default_factory=lambda: dict.fromkeys(TOKEN_FIELDS, 0))
     token_usage_complete: dict[str, bool] = Field(default_factory=lambda: dict.fromkeys(TOKEN_FIELDS, True))
     error: str | None = None
+    metrics: RunMetrics | None = None
     output_token_limit: int = Field(default=4096, ge=0)
     output_tokens_reserved: int = 0
     model_attempts: list[ModelAttempt] = Field(default_factory=list)

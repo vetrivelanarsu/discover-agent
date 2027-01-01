@@ -210,3 +210,24 @@ test('desktop review layout renders without browser errors or horizontal overflo
   await page.screenshot({path: 'test-results/review-desktop.png', fullPage: true});
   expect(errors).toEqual([]);
 });
+
+test('run metrics distinguish unknown partial cost, declared free cost and missing historical timing', async ({page}) => {
+  await openRun(page, 'measured-run');
+  await page.getByRole('button', {name: 'Execution trace'}).click();
+  const trace = page.locator('#trace-content');
+  await expect(trace.getByText('12.500 s', {exact: true})).toBeVisible();
+  await expect(trace.locator('.trace-metrics').getByText('Unknown', {exact: true})).toBeVisible();
+  await expect(page.getByTestId('cost-details')).toContainText('USD 0.00240000');
+  await expect(page.getByTestId('cost-details')).toContainText('3/4 requests priced');
+  await expect(page.getByTestId('cost-details')).toContainText('Declared billing tier: paid');
+  await page.setViewportSize({width: 390, height: 844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await openRun(page, 'free-run');
+  await page.getByRole('button', {name: 'Execution trace'}).click();
+  await expect(page.locator('.trace-metrics').getByText('USD 0.00000000', {exact: true})).toBeVisible();
+  await expect(page.getByTestId('cost-details')).toContainText('Declared billing tier: free');
+  await expect(page.getByTestId('cost-details')).toContainText('4/4 requests priced');
+  await openRun(page, 'partial-run');
+  await page.getByRole('button', {name: 'Execution trace'}).click();
+  await expect(page.locator('.trace-metrics').getByText('Not recorded', {exact: true})).toHaveCount(2);
+});

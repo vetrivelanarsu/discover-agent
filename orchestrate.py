@@ -17,6 +17,7 @@ import reviewer
 import tagger
 from graph_budget import SequentialRunBudget
 from persistence import check_storage, persist_run, storage_error
+from run_metrics import DEFAULT_PRICING, RunTimer, load_pricing, print_metrics, resolve_pricing
 from shared_state import ModelAttempt, RunState, StageName, StageRecord, StageStatus, TOKEN_FIELDS, TraceEvent
 
 
@@ -264,14 +265,18 @@ def run_pipeline(
     conn, client, article_id: int, model: str = rerank.MODEL,
     budget: rerank.RequestBudget | None = None, dry_run: bool = False,
     max_regenerations: int = 0, max_output_tokens: int = 4096,
+    pricing=None, billing_tier="unknown",
 ) -> RunState:
     from review_loop import finish_pipeline, validate_round_limit
 
     validate_round_limit(max_regenerations)
+    pricing = resolve_pricing(pricing, billing_tier)
+    timer = RunTimer()
     request_budget = budget if budget is not None else rerank.RequestBudget(max_requests=DEFAULT_MAX_REQUESTS)
     run_budget = SequentialRunBudget(request_budget, max_output_tokens)
     state = _run_initial_pipeline(conn, client, article_id, model, run_budget, dry_run)
-    return finish_pipeline(state, lambda: nullcontext(client), run_budget, max_regenerations, dry_run)
+    state = finish_pipeline(state, lambda: nullcontext(client), run_budget, max_regenerations, dry_run)
+    return timer.finish(state, pricing, billing_tier, dry_run)
 
 
 def save_run(state: RunState, path: Path) -> None:
@@ -292,11 +297,18 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="Read the article and show the plan without model calls")
     parser.add_argument("--output", type=Path, help="Save state here (live default: eval/runs/run-<id>-<run-id>.json)")
     parser.add_argument("--persist", action="store_true", help="Also save the terminal run and suggestion history to Postgres (requires migration 003)")
+    parser.add_argument("--billing-tier", choices=("unknown", "free", "paid"), default="unknown",
+                        help="Your billing-tier declaration for cost estimates (default: unknown)")
+    parser.add_argument("--pricing", type=Path, default=DEFAULT_PRICING, help="Versioned standard text price snapshot")
     args = parser.parse_args()
     if args.article_id <= 0 or args.max_requests < 0 or args.max_output_tokens < 0:
         parser.error("article_id must be positive and budgets cannot be negative.")
     if args.persist and args.dry_run:
         parser.error("--persist cannot be combined with --dry-run; plans make no database writes.")
+    try:
+        pricing = load_pricing(args.pricing)
+    except (OSError, ValueError):
+        parser.exit(1, "Could not load valid pricing configuration. No model requests were made.\n")
     load_dotenv()
     if not os.getenv("DATABASE_URL"):
         parser.exit(1, "Set DATABASE_URL in .env.\n")
@@ -310,6 +322,7 @@ def main() -> None:
     else:
         budget = rerank.RequestBudget(max_requests=args.max_requests)
     state = None
+    connection_timer = RunTimer()
     try:
         with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10, autocommit=True) as conn:
             if args.persist:
@@ -320,14 +333,17 @@ def main() -> None:
             if args.executor == "graph":
                 factory = None if args.dry_run else lambda: genai.Client(api_key=os.environ["GEMINI_API_KEY"])
                 state = run_graph_pipeline(conn, factory, args.article_id, model=args.model, budget=budget,
-                                           dry_run=args.dry_run, max_regenerations=args.max_regenerations)
+                                           dry_run=args.dry_run, max_regenerations=args.max_regenerations,
+                                           pricing=pricing, billing_tier=args.billing_tier)
             elif args.dry_run:
                 state = run_pipeline(conn, None, args.article_id, model=args.model, budget=budget, dry_run=True,
-                                     max_regenerations=args.max_regenerations, max_output_tokens=args.max_output_tokens)
+                                     max_regenerations=args.max_regenerations, max_output_tokens=args.max_output_tokens,
+                                     pricing=pricing, billing_tier=args.billing_tier)
             else:
                 with genai.Client(api_key=os.environ["GEMINI_API_KEY"]) as client:
                     state = run_pipeline(conn, client, args.article_id, model=args.model, budget=budget,
-                                         max_regenerations=args.max_regenerations, max_output_tokens=args.max_output_tokens)
+                                         max_regenerations=args.max_regenerations, max_output_tokens=args.max_output_tokens,
+                                         pricing=pricing, billing_tier=args.billing_tier)
     except psycopg.Error as exc:
         message = safe_error(exc)
         if state is None:
@@ -338,6 +354,8 @@ def main() -> None:
             state.loop_stop_reason = "failure"
             set_stage(state, "load", "failed", message)
         stop_run(state, message)
+        if state.metrics is None:
+            connection_timer.finish(state, pricing, args.billing_tier, args.dry_run, scope="connection_setup")
 
     article_type = state.classification.article_type if state.classification else "unclassified"
     print(f"Run {state.run_id} {state.status}, executor {state.executor}, article {state.article_id}, type {article_type}")
@@ -350,6 +368,7 @@ def main() -> None:
         print(f"Regeneration could add up to {calls_per_round * state.max_regenerations} requests, subject to the shared budgets.")
         print("Rejections and regeneration routes remain unresolved during a dry run.")
     print(f"Reported total tokens {state.reported_token_usage['total_token_count']}")
+    print_metrics(state.metrics)
     if not state.token_usage_complete["total_token_count"]:
         print("Total-token accounting is incomplete. Unknown usage is not zero.")
     for name, stage in state.stages.items():

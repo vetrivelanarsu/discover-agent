@@ -3,9 +3,12 @@ import {Badge, Icon} from './ui.jsx';
 import {dateLabel, number} from './api.js';
 
 const stageNames = {load: 'Load article', classify: 'Classify', headlines: 'Headlines', tags: 'Tags', links: 'Links', review: 'Review'};
+const dollars = value => value == null ? 'Unknown' : `USD ${Number(value).toFixed(8)}`;
 
 export default function TracePanel({state, decisions, open, onToggle}) {
   const totalKnown = state.token_usage_complete?.total_token_count;
+  const metrics = state.metrics;
+  const cost = metrics?.cost;
   const events = state.executor === 'graph' && state.graph_trace?.length ? state.graph_trace : state.trace || [];
   return <section className="trace-panel" id="execution-trace">
     <button className="trace-toggle" onClick={onToggle} aria-expanded={open} aria-controls="trace-content">
@@ -18,7 +21,14 @@ export default function TracePanel({state, decisions, open, onToggle}) {
         <div><span>Reported tokens</span><strong>{number(state.reported_token_usage?.total_token_count)}{!totalKnown && <small> + unknown usage</small>}</strong></div>
         <div><span>Output allowance reserved</span><strong>{number(state.output_tokens_reserved)}<small> / {number(state.output_token_limit)}</small></strong></div>
         <div><span>Regeneration rounds</span><strong>{state.regeneration_rounds?.length || 0}<small> / {state.max_regenerations}</small></strong></div>
+        <div><span>{metrics?.dry_run ? 'Preparation time' : 'Elapsed time'}</span><strong>{metrics?.elapsed_seconds == null ? 'Not recorded' : `${metrics.elapsed_seconds.toFixed(3)} s`}</strong></div>
+        <div><span>Estimated API cost</span><strong>{cost ? dollars(cost.estimated_cost_usd) : 'Not recorded'}</strong></div>
       </div>
+      {cost && <div className="trace-note" data-testid="cost-details"><div>
+        <p>Declared billing tier: {cost.billing_tier}. {cost.reason || 'Estimate uses the saved price snapshot; it is not an invoice.'}</p>
+        <p>Known uncached paid reference: {dollars(cost.known_paid_reference_usd)} · {cost.priced_requests}/{cost.requests} requests priced · Prices as of {cost.pricing_as_of}.</p>
+        <p>Standard text estimate includes thinking output. Cache discounts, other services and taxes are excluded. Elapsed time covers {metrics.timing_scope === 'connection_setup' ? 'connection setup' : 'pipeline work including request pacing and regeneration'}; output saving is excluded.</p>
+      </div></div>}
       {!totalKnown && <p className="trace-note"><Icon name="info" />Some requests did not report usage. Unknown tokens are not counted as zero.</p>}
       <p className="trace-note">Output allowances are configured limits. Input tokens are additional.</p>
       <h3>Initial pipeline</h3>

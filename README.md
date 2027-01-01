@@ -301,14 +301,16 @@ review. Character guards do not provide an exact input-token budget.
 The standalone `review_suggestions` function accepts article evidence and an
 optional shared `RequestBudget`. The CLI reads articles from the database and
 can save review results locally. The orchestrator connects review to generation,
-optional regeneration and database persistence. Human evaluation remains task 13. Unit tests verify
+optional regeneration and database persistence. The task-13 human evaluation pilot
+is recorded below. Unit tests verify
 behavior with mocked decisions and do not measure semantic review accuracy.
 
 One live Flash-Lite check used 1,884 reported tokens and correctly rejected the
 unsupported approval headline. It also rejected owner-approved link 60→42,
 showing a false rejection against the current golden set. The saved result and
 disagreement are recorded in the [Reviewer notes](eval/reviewer_design.md).
-Human quality evaluation remains task 13.
+The completed task-13 pilot records human judgments; broader blind quality
+evaluation remains unmeasured.
 
 ## Orchestrator and article classification
 
@@ -728,6 +730,113 @@ local Postgres. No live feed, Supabase or Gemini calls were made, and the GitHub
 workflow has not been executed remotely. Operational details and remaining
 activation steps are in [the scheduling notes](eval/scheduling_design.md).
 
+## Human evaluation of headlines and the Reviewer
+
+Task 13 has an offline evaluation tool. It shuffles original and generated
+headlines, keeps model identities and Reviewer verdicts in a separate answer
+key, and scores **your** ratings. It makes no Gemini or database requests and
+adds no dependencies.
+
+Prepare a rating package from saved outputs:
+
+```bash
+uv run eval_quality.py prepare --output eval/runs/task13-pilot
+```
+
+The default [input manifest](eval/task13_inputs.json) references local saved
+files under `eval/runs/`, which are ignored by Git. A fresh clone needs those
+inputs or another manifest passed with `--manifest`. Output directories must be
+new so a previous shuffle and its ratings cannot be overwritten accidentally.
+
+1. Open `eval/runs/task13-pilot/headlines.html` in your browser. Read the article
+   and rate factual support, clarity, usefulness and prior familiarity. Enter
+   your name and click **Download ratings**.
+2. After finishing the headlines, open `reviewer.html`. Judge each suggestion
+   against the displayed evidence and rules, then download those ratings too.
+3. Keep `answer_key.json` closed until both sets of ratings are final. The
+   Reviewer page reveals the source title, so completing it first would affect
+   the headline comparison.
+
+Both pages work offline. They can restore a browser draft or import a downloaded
+ratings file; keep the downloaded files as your portable copies. Partial ratings
+are allowed. These labels are separate from production editor decisions.
+
+Score the downloaded files (adjust filenames if your browser adds a suffix):
+
+```bash
+uv run eval_quality.py score \
+  --key eval/runs/task13-pilot/answer_key.json \
+  --ratings "$HOME/Downloads/headlines_ratings.json" "$HOME/Downloads/reviewer_ratings.json" \
+  --output eval/runs/task13-pilot/results.json
+```
+
+The JSON report separates original headlines from each model/prompt group and
+reports per-article paired differences. Reviewer results count true catches,
+false rejections, missed problems and correct acceptances, with denominators.
+Missing or unsure judgments are not counted as errors. Zero denominators remain
+`null`. Previously approved golden-link labels are a separate regression check;
+they never prefill human ratings. The report's `complete` status means all rating
+fields were filled, not that the sample establishes general quality.
+
+The current pilot has seven headline texts and four model-reviewed suggestions
+for one previously seen article. Five unreviewed suggestions are excluded from
+Reviewer accuracy. The four decisions came from a manual smoke test, and their
+evidence is reconstructed from a saved corpus snapshot. This validates the
+evaluation process; unseen articles and representative pipeline outputs are
+needed for a broader blind benchmark. The owner supplied all 11 ratings and
+explicitly corrected the approval headline to Reject. The completed
+[pilot results](eval/quality_evaluation_results.md) show all seven headlines rated
+supported and Reviewer agreement of 3/4: one correct catch, one false link
+rejection and two correct acceptances. Final scores are in
+`eval/runs/task13-pilot/results.corrected.json`; original submissions and initial
+scores are preserved separately. Task 13 is complete for this pilot. See the
+[evaluation protocol](eval/quality_evaluation_design.md) for limitations.
+
+## Run cost and latency
+
+Both orchestrators now save UTC start/end times, elapsed seconds and cost
+estimates in each run's `metrics` field, including failures and regeneration.
+Elapsed time includes request pacing and parallel execution; saving output is
+outside the measurement. The React execution trace also displays these metrics.
+
+Declare your project's actual billing tier when estimating cost. This flag
+does not change billing settings or request limits:
+
+```bash
+uv run orchestrate.py 60 --executor graph --billing-tier free --dry-run
+```
+
+A dry run measures preparation only and makes no Gemini requests. For an actual
+pipeline run, omit `--dry-run`; normal request/output limits still apply. Use
+`--billing-tier paid` for a paid project. The default `unknown` tier reports a
+paid-price reference while leaving the tier-based cost unknown.
+
+Prices are versioned in [config/pricing_v1.json](config/pricing_v1.json), checked
+against [Google's pricing](https://aistudio.google.com/docs/pricing) on 2027-01-01.
+The estimate uses standard uncached text rates and includes thinking output.
+It excludes cache discounts, other services and taxes; it is not an invoice.
+Supply `--pricing PATH` to use another validated snapshot. Every saved estimate
+retains its rate/date, and unknown model prices or missing token usage remain
+unknown rather than becoming zero cost.
+
+Inspect an existing saved run without spending model quota:
+
+```bash
+uv run run_metrics.py eval/runs/graph-60-loop.json
+```
+
+Optional `--billing-tier free` or `paid` recalculates that estimate; for a run
+with recorded metrics it preserves the saved rates. `--pricing PATH` explicitly
+changes the price snapshot. Add `--output eval/runs/cost-report.json` to write a
+separate new report. The original run is never modified. Old runs cannot recover
+their original latency and display **not recorded**. For partially reported
+usage, the tool shows a known subtotal and request coverage; the full cost stays
+unknown, including when a failed call returned no usage.
+
+Metrics persist in the existing run JSONB, so no migration is needed. See the
+[cost and latency notes](eval/cost_latency_design.md) for calculation details,
+measurement boundaries and validation.
+
 ## Python CI checks
 
 The [Pylint workflow](.github/workflows/pylint.yml) now uses Python 3.12 and the
@@ -765,6 +874,9 @@ isolated-Postgres tests skip unless their test database is configured. See the
 ├── review_app.py             # Local review API and frontend server
 ├── scheduled_refresh.py      # Bounded ingestion and embedding job
 ├── refresh_support.py        # Shared lock and safe error handling
+├── eval_quality.py           # Offline human-evaluation preparation and scoring
+├── run_metrics.py            # Run timing and offline cost estimates
+├── config/pricing_v1.json    # Versioned standard text pricing
 ├── .github/workflows/refresh.yml # Daily GitHub Actions trigger
 ├── web/                      # React interface and browser tests
 ├── sql/                      # Numbered database migrations

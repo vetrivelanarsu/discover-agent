@@ -131,7 +131,12 @@ def persist_run(conn, state: RunState) -> bool:
         ).fetchone()
         if inserted is None:
             existing = conn.execute("select state from public.agent_runs where run_id = %s", (snapshot.run_id,)).fetchone()
-            if existing is None or existing[0] != data:
+            previous = dict(existing[0]) if existing is not None else None
+            # This optional field was absent in older immutable run_v1 snapshots.
+            # Normalize only its missing/null form; never discard other differences.
+            if previous is not None:
+                previous.setdefault("metrics", None)
+            if previous != data:
                 raise PersistenceError("Run id already exists with different content; stored runs cannot be overwritten.")
             return False
         current = set(snapshot.current_suggestion_ids)

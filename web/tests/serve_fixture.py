@@ -11,6 +11,7 @@ import review_app
 from orchestrate import new_run
 from persistence import PersistenceError
 from rerank import RequestBudget
+from run_metrics import Pricing, RunMetrics, estimate_cost
 from reviewer import ArticleEvidence, ReviewLink
 from shared_state import GraphEdgeInfo, GraphTraceEvent, ModelAttempt, SuggestionVersion
 
@@ -86,10 +87,24 @@ def fixtures():
     complete.final_accepted_ids = ["headline-1-v1", "link-1-v0"]
     missing = new_run(99, "test-model", RequestBudget())
     missing.run_id, missing.status, missing.error = "missing-source", "incomplete", "Source article was not found."
+    measured = state.model_copy(deep=True)
+    measured.run_id = "measured-run"
+    for attempt in measured.model_attempts:
+        if attempt.stage != "links":
+            attempt.token_usage = {"prompt_token_count": 600, "candidates_token_count": 100, "total_token_count": 700}
+    pricing = Pricing(schema_version="pricing_v1", as_of="2027-01-01", currency="USD", basis="standard_uncached_text",
+                      source="Synthetic browser-test rates", models={"gemini-test-model": {
+                          "input_per_million": "1", "output_per_million": "2", "free_tier_available": True}})
+    measured.metrics = RunMetrics(started_at="2027-01-01T09:00:00Z", finished_at="2027-01-01T09:00:12.500Z",
+                                  elapsed_seconds=12.5, timing_scope="pipeline", cost=estimate_cost(measured, pricing, "paid"))
+    free = measured.model_copy(deep=True)
+    free.run_id = "free-run"
+    free.model_attempts[-1].token_usage = {"prompt_token_count": 600, "candidates_token_count": 100, "total_token_count": 700}
+    free.metrics.cost = estimate_cost(free, pricing, "free")
     return {item.run_id: {
         "state": item.model_dump(mode="json"), "decisions": [], "persisted_at": "2027-01-01T09:30:00Z",
         "link_targets": {"42": {"id": 42, "title": "Healthy Start support for eligible families", "body": "Saved linked article evidence about help with food costs."}},
-    } for item in (state, complete, missing)}
+    } for item in (state, complete, missing, measured, free)}
 
 
 DATA = fixtures()

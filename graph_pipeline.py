@@ -9,6 +9,7 @@ import tagger
 from graph_budget import BudgetStopped, GraphRequestBudget
 from graph_executor import Edge, Node, NodeOutcome, execute_graph, run_node, validate_graph
 from shared_state import GraphEdgeInfo, GraphTraceEvent
+from run_metrics import RunTimer, resolve_pricing
 
 
 @dataclass(frozen=True)
@@ -267,10 +268,14 @@ def _run_initial_graph(
 def run_graph_pipeline(
     conn, client_factory, article_id: int, model: str = rerank.MODEL,
     budget: GraphRequestBudget | None = None, dry_run: bool = False, max_regenerations: int = 0,
+    pricing=None, billing_tier="unknown",
 ):
     from review_loop import finish_pipeline, validate_round_limit
 
     validate_round_limit(max_regenerations)
+    pricing = resolve_pricing(pricing, billing_tier)
+    timer = RunTimer()
     budget = budget if budget is not None else GraphRequestBudget()
     state = _run_initial_graph(conn, client_factory, article_id, model, budget, dry_run)
-    return finish_pipeline(state, client_factory, budget, max_regenerations, dry_run)
+    state = finish_pipeline(state, client_factory, budget, max_regenerations, dry_run)
+    return timer.finish(state, pricing, billing_tier, dry_run)

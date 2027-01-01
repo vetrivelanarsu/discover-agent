@@ -1,0 +1,19 @@
+{
+  "schema_version": "pricing_v1",
+  "as_of": "2027-01-01",
+  "currency": "USD",
+  "basis": "standard_uncached_text",
+  "source": "https://aistudio.google.com/docs/pricing",
+  "models": {
+    "gemini-3.5-flash-lite": {
+      "input_per_million": "0.30",
+      "output_per_million": "2.50",
+      "free_tier_available": true
+    },
+    "gemini-3.6-flash": {
+      "input_per_million": "1.50",
+      "output_per_million": "7.50",
+      "free_tier_available": true
+    }
+  }
+}

@@ -133,10 +133,28 @@ mark them done as they finish and record relevant decisions or results here.
 
 ## Measure and finish
 
-- [ ] **13. Evaluate headlines and the Reviewer.** I will rate
+- [x] **13. Evaluate headlines and the Reviewer.** I will rate
   generated and original headlines blind. Track how often the Reviewer catches
   a real problem versus rejecting something fine.
-- [ ] **14. Track cost and latency.** Record cost and latency per run.
+  Progress 2027-01-01 — added offline masked rating pages and scoring; prepared
+  seven headline texts and four manual-test Reviewer decisions for article 60.
+  Five unreviewed suggestions are excluded. This previously exposed, single-article
+  pilot is exploratory. Zero API requests. Pylint, 271 Python and 17 browser tests
+  pass; 19 optional DB tests skip.
+  See eval/quality_evaluation_design.md and eval/runs/task13-pilot/.
+  Result — completed the owner-rated pilot with all 11 ratings and one explicit
+  owner correction (approval headline: Accept→Reject), preserving original files.
+  All seven headlines rated supported; Reviewer agreement 3/4, with one correct
+  catch, one false link rejection and two correct acceptances. Zero new API calls.
+  See eval/quality_evaluation_results.md. This completes the pilot, not a broader
+  blind benchmark: previously seen article, manual Reviewer cases, no unexposed results.
+- [x] **14. Track cost and latency.** Record cost and latency per run.
+  Result 2027-01-01 — both executors record monotonic run timing and versioned
+  text-cost estimates across failures and regeneration; CLI, saved JSONB and
+  the review trace expose estimates, billing assumptions and unknown coverage.
+  Added offline reporting for old runs without inventing historical latency.
+  Pylint, build, 292 Python and 18 browser checks pass; 19 optional DB tests skip.
+  No live API calls or new dependencies; see eval/cost_latency_design.md.
 - [ ] **15. Deploy and document the project.** Complete deployment, a README,
   and a demo that I can walk someone through.
 

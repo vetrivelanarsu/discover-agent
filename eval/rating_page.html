@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Discover · Human evaluation</title>
+  <style>
+    :root {color-scheme: light; font-family: system-ui, sans-serif; color: #182d36; background: #f4f6f5;}
+    * {box-sizing: border-box;} body {margin: 0;} main {max-width: 1440px; margin: auto; padding: 24px;}
+    h1 {font-size: 2rem; margin: 8px 0;} h2 {font-size: 1.3rem;} h3 {font-size: 1.05rem;}
+    p {line-height: 1.6;} .eyebrow {color: #226559; font-weight: 700;} .notice {background: #e9f1ed; padding: 12px 16px; border-left: 4px solid #397765;}
+    details, .toolbar, .source, .card {background: white; border: 1px solid #d2dcd8; border-radius: 8px; padding: 20px; margin-bottom: 16px;}
+    summary {cursor: pointer; font-weight: 600;} .toolbar {display: flex; gap: 16px; align-items: end; flex-wrap: wrap; margin-top: 20px;}
+    button, .import {border: 1px solid #20594b; border-radius: 5px; padding: 10px 16px; background: white; cursor: pointer; font: inherit;}
+    button {color: white; background: #20594b;} button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {outline: 3px solid #b56b0c; outline-offset: 3px;}
+    .case-grid {display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 24px; align-items: start;}
+    .source {position: sticky; top: 16px; max-height: 85vh; overflow: auto;}
+    .body-text {white-space: pre-wrap; line-height: 1.7; overflow-wrap: anywhere;}
+    .candidate {font-size: 1.2rem; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere;}
+    .fields {display: grid; grid-template-columns: 1fr 1fr; gap: 16px;}
+    label, .field {display: flex; flex-direction: column; gap: 6px; font-size: .94rem;}
+    input, select, textarea {font: inherit; width: 100%; min-width: 0; border: 1px solid #9fafaa; background: white; color: #182d36; border-radius: 4px; padding: 9px;}
+    textarea {min-height: 72px; resize: vertical;} .notes {margin-top: 16px;} .subtle {color: #52655e; font-size: .9rem;}
+    #message {min-height: 1.5em; color: #754008;} #progress {margin-left: auto;} .target {border-top: 1px solid #d2dcd8; margin-top: 12px; padding-top: 12px;}
+    @media (max-width: 760px) {main {padding: 16px;} .case-grid, .fields {grid-template-columns: 1fr;} .source {position: static; max-height: none;} #progress {margin-left: 0;} .toolbar > * {width: 100%;}}
+  </style>
+</head>
+<body>
+<main>
+  <header><div class="eyebrow">DISCOVER · HUMAN EVALUATION</div><h1 id="title"></h1><p id="intro"></p><p class="notice" id="notice"></p></header>
+  <details open><summary>Rating guide</summary><div id="guide"></div></details>
+  <div class="toolbar">
+    <label>Your name<input id="rater" autocomplete="name" maxlength="120"></label>
+    <button id="download" type="button">Download ratings</button>
+    <label>Resume from a ratings file<input id="upload" type="file" accept="application/json,.json"></label>
+    <span id="progress" aria-live="polite"></span>
+  </div>
+  <p class="subtle">This page works offline. Browser drafts are a convenience; download your JSON file to keep and submit your ratings. No production decisions are changed.</p>
+  <p id="message" role="status"></p>
+  <div id="cases"></div>
+</main>
+<script id="packet" type="application/json">__PACKET_JSON__</script>
+<script>
+'use strict';
+const packet = JSON.parse(document.getElementById('packet').textContent);
+const headlineMode = packet.section === 'headlines';
+const items = packet.cases.flatMap(group => group.items);
+const itemIds = new Set(items.map(item => item.id));
+const storageKey = `discover-quality:${packet.package_id}:${packet.section}`;
+const fields = ['accuracy', 'clarity', 'usefulness', 'decision', 'familiarity'];
+const required = headlineMode ? ['accuracy', 'clarity', 'usefulness', 'familiarity'] : ['decision', 'familiarity'];
+const blank = id => ({item_id: id, accuracy: null, clarity: null, usefulness: null, decision: null, familiarity: null, note: ''});
+let rows = Object.fromEntries(items.map(item => [item.id, blank(item.id)]));
+const rater = document.getElementById('rater');
+const message = document.getElementById('message');
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function payload() {
+  return {schema_version: 'quality_ratings_v1', package_id: packet.package_id, rubric_version: packet.rubric_version,
+    section: packet.section, rater: rater.value.trim(), ratings: items.map(item => rows[item.id])};
+}
+function update() {
+  const complete = Object.values(rows).filter(row => required.every(field => row[field] !== null)).length;
+  document.getElementById('progress').textContent = `${complete} / ${items.length} items completed`;
+  try {localStorage.setItem(storageKey, JSON.stringify(payload()));}
+  catch {message.textContent = 'Browser draft storage is unavailable. Download your ratings before closing this page.';}
+}
+function validate(data) {
+  const topKeys = ['schema_version', 'package_id', 'rubric_version', 'section', 'rater', 'ratings'];
+  if (!data || typeof data !== 'object' || Object.keys(data).some(key => !topKeys.includes(key)) ||
+      data.schema_version !== 'quality_ratings_v1' || data.package_id !== packet.package_id ||
+      data.rubric_version !== packet.rubric_version || data.section !== packet.section ||
+      typeof data.rater !== 'string' || data.rater.length > 120 || !Array.isArray(data.ratings)) throw Error('Invalid ratings file.');
+  const result = Object.fromEntries(items.map(item => [item.id, blank(item.id)]));
+  const seen = new Set();
+  for (const input of data.ratings) {
+    if (!input || typeof input !== 'object' || !itemIds.has(input.item_id) || seen.has(input.item_id) ||
+        Object.keys(input).some(key => !['item_id', 'note', ...fields].includes(key))) throw Error('Invalid rating identifier or field.');
+    seen.add(input.item_id);
+    const row = {...blank(input.item_id), ...input};
+    for (const [field, choices] of Object.entries({accuracy: ['supported', 'unsupported', 'unsure'], decision: ['accept', 'reject', 'unsure'], familiarity: ['seen', 'new', 'unsure']})) {
+      if (row[field] !== null && !choices.includes(row[field])) throw Error('Invalid rating choice.');
+    }
+    for (const field of ['clarity', 'usefulness']) {
+      if (row[field] !== null && (!Number.isInteger(row[field]) || row[field] < 1 || row[field] > 5)) throw Error('Scores must be whole numbers from 1 to 5.');
+    }
+    if (typeof row.note !== 'string' || row.note.length > 2000 ||
+        (headlineMode ? row.decision !== null : ['accuracy', 'clarity', 'usefulness'].some(field => row[field] !== null))) throw Error('Invalid rating fields for this page.');
+    result[row.item_id] = row;
+  }
+  return result;
+}
+function selectField(container, row, field, title, choices) {
+  const label = element('label', title);
+  const select = element('select');
+  select.id = `${row.item_id}-${field}`;
+  label.htmlFor = select.id;
+  select.name = field;
+  select.append(new Option('Choose…', ''));
+  for (const [value, text] of choices) select.append(new Option(text, value));
+  select.value = row[field] === null ? '' : String(row[field]);
+  select.addEventListener('change', () => {
+    row[field] = select.value === '' ? null : ['clarity', 'usefulness'].includes(field) ? Number(select.value) : select.value;
+    update();
+  });
+  const wrapper = element('div', undefined, 'field');
+  wrapper.append(label, select); container.append(wrapper);
+}
+function render() {
+  const cases = document.getElementById('cases'); cases.replaceChildren();
+  packet.cases.forEach((group, caseIndex) => {
+    const section = element('section'); section.append(element('h2', `Case ${caseIndex + 1}`));
+    const grid = element('div', undefined, 'case-grid');
+    const source = element('aside', undefined, 'source');
+    source.append(element('h3', 'Article evidence'));
+    if (group.source_title) source.append(element('p', group.source_title, 'candidate'));
+    if (group.heading_removed) source.append(element('p', 'A repeated title line is hidden to mask its origin. The remaining article text is unchanged.', 'subtle'));
+    if (group.source_truncated) source.append(element('p', 'Source excerpt is truncated. Do not infer what omitted text says.', 'notice'));
+    if (group.evidence_note) source.append(element('p', group.evidence_note, 'subtle'));
+    source.append(element('div', group.source_body, 'body-text'));
+    grid.append(source);
+    const suggestions = element('div');
+    group.items.forEach((item, index) => {
+      const row = rows[item.id];
+      const name = `${headlineMode ? 'Headline' : item.kind.charAt(0).toUpperCase() + item.kind.slice(1)} ${index + 1}`;
+      const card = element('article', undefined, 'card'); card.setAttribute('aria-label', name);
+      card.append(element('h3', name), element('p', item.text, 'candidate'));
+      if (item.kind === 'tag') card.append(element('p', `Definition: ${packet.tag_definitions[item.text] ?? 'No definition in the controlled vocabulary.'}`));
+      if (item.target) {
+        card.append(element('p', `Proposed category: ${item.proposed_category}; proposed usefulness: ${item.proposed_usefulness}/5. Assess these claims against the evidence.`));
+        const target = element('div', undefined, 'target'); target.append(element('h3', 'Linked article evidence'));
+        if (item.target.truncated) target.append(element('p', 'Target excerpt is truncated. Do not infer omitted text.', 'notice'));
+        target.append(element('div', item.target.body, 'body-text')); card.append(target);
+      }
+      const controls = element('div', undefined, 'fields');
+      if (headlineMode) {
+        selectField(controls, row, 'accuracy', 'Factual support', [['supported', 'Supported by the article'], ['unsupported', 'Unsupported or contradicted'], ['unsure', 'Unsure']]);
+        selectField(controls, row, 'clarity', 'Clarity', [[1, '1 — Very unclear'], [2, '2 — Unclear'], [3, '3 — Adequate'], [4, '4 — Clear'], [5, '5 — Very clear']]);
+        selectField(controls, row, 'usefulness', 'Usefulness', [[1, '1 — Misses the central news'], [2, '2 — Weak'], [3, '3 — Adequate'], [4, '4 — Useful'], [5, '5 — Communicates the news very well']]);
+      } else {
+        selectField(controls, row, 'decision', 'Your judgment', [['accept', 'Accept — supported and follows the rules'], ['reject', 'Reject — identifiable issue or missing support'], ['unsure', 'Unsure — cannot judge']]);
+      }
+      selectField(controls, row, 'familiarity', 'Seen this example before?', [['seen', 'Yes'], ['new', 'No'], ['unsure', 'Unsure']]);
+      card.append(controls);
+      const noteLabel = element('label', 'Optional note or reason', 'notes'); const note = element('textarea');
+      note.maxLength = 2000; note.value = row.note;
+      note.addEventListener('input', () => {row.note = note.value; update();}); noteLabel.append(note); card.append(noteLabel);
+      suggestions.append(card);
+    });
+    grid.append(suggestions); section.append(grid); cases.append(section);
+  });
+  if (!items.length) cases.append(element('p', 'No eligible examples in this section.'));
+}
+document.getElementById('title').textContent = headlineMode ? 'Rate the headlines' : 'Judge the suggestions';
+document.getElementById('intro').textContent = headlineMode
+  ? 'Complete this page first. Read the article, then rate each headline independently. Keep reviewer.html and answer_key.json closed until these ratings are final.'
+  : 'Open this page only after finishing your headline ratings: it reveals source titles. Judge each suggestion without consulting machine verdicts or answer_key.json.';
+document.getElementById('notice').textContent = packet.notice;
+const guide = document.getElementById('guide');
+const guidance = headlineMode ? [
+  'Factual support: supported means all claims, numbers, attribution and uncertainty are supported by the article. Choose unsupported for an invented or contradicted claim; use unsure when you cannot judge.',
+  'Clarity: 1 = very unclear, 2 = unclear, 3 = adequate, 4 = clear, 5 = very clear. Rate readability and whether the meaning is easy to understand.',
+  'Usefulness: 1 = misses the central news, 2 = weak, 3 = adequate, 4 = useful, 5 = communicates the central news very well.',
+  'Mark whether you remember seeing each candidate. Familiarity is used to separate exposed examples from unexposed comparisons. Leave unknown ratings blank or select unsure where offered.'
+] : [
+  'Use only the supplied evidence. Accept when it supports the suggestion and the existing rules below. Reject an identifiable violation or missing support; do not treat missing evidence as proof that a claim is false. Choose unsure if you cannot judge. Suggestions are alternatives, not publication decisions.',
+  'Headlines: preserve central meaning, numbers, attribution and uncertainty. Keep proposals as proposals, allegations attributed, and quotations exact. Use clear neutral English, sentence case and at most 90 characters; avoid clickbait, emoji, exclamation marks and invented angles. Alternatives should differ meaningfully.',
+  'Tags: use exact controlled vocabulary keys for substantial subjects. Prefer specific tags; reject a redundant broad tag unless it adds another substantial aspect. Each definition is shown with its tag.',
+  'Links: same_story = the same event or continuing story; related = a different story with a direct useful connection; explainer = helpful background. A broad theme or keyword alone is insufficient. Check the proposed category and usefulness against both excerpts; prior scores are claims to assess, not evidence.',
+  'Rate all items independently of the hidden machine decisions. Mark remembered examples honestly. Notes are useful for explaining rejections and uncertainty.'
+];
+for (const text of guidance) guide.append(element('p', text));
+try {
+  const saved = localStorage.getItem(storageKey);
+  if (saved) {const data = JSON.parse(saved); rows = validate(data); rater.value = data.rater; message.textContent = 'Restored this page’s browser draft. Download to keep a portable copy.';}
+} catch {message.textContent = 'No usable browser draft was restored. You can import a downloaded ratings file.';}
+render(); update();
+rater.addEventListener('input', update);
+document.getElementById('download').addEventListener('click', () => {
+  if (!rater.value.trim()) {message.textContent = 'Enter your name before downloading ratings.'; rater.focus(); return;}
+  const blob = new Blob([JSON.stringify(payload(), null, 2)], {type: 'application/json'});
+  const url = URL.createObjectURL(blob); const anchor = element('a'); anchor.href = url;
+  anchor.download = `${packet.section}_ratings.json`; document.body.append(anchor); anchor.click(); anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  message.textContent = 'Ratings downloaded. Partial ratings are allowed; missing values remain unrated.';
+});
+document.getElementById('upload').addEventListener('change', async event => {
+  const file = event.target.files[0]; if (!file) return;
+  try {
+    if (file.size > 20_000_000) throw Error('File too large.');
+    const data = JSON.parse(await file.text()); const restored = validate(data);
+    rows = restored; rater.value = data.rater; render(); update();
+    message.textContent = 'Ratings imported. You can continue and download an updated file.';
+  } catch {message.textContent = 'Could not import: use a valid ratings file from this package and section. Your current ratings were kept.';}
+  event.target.value = '';
+});
+</script>
+</body>
+</html>

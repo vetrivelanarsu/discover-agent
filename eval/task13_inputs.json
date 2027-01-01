@@ -1,0 +1,14 @@
+{
+  "schema_version": "quality_inputs_v1",
+  "corpus": "runs/golden-set-corpus-20261231.json",
+  "headline_runs": [
+    "runs/headlines-60-v1.json",
+    "runs/graph-60-loop.json"
+  ],
+  "review_runs": [
+    {"path": "runs/review-60-v1.json", "cohort": "manual_smoke"},
+    {"path": "runs/graph-60-loop.json", "cohort": "pipeline"}
+  ],
+  "previously_exposed_article_ids": [60],
+  "golden_links": "link_cases.json"
+}
